@@ -1,0 +1,269 @@
+package com.watchreader.library
+
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.test.core.app.ApplicationProvider
+import com.watchreader.core.Book
+import com.watchreader.core.DailyReading
+import com.watchreader.core.LibraryState
+import com.watchreader.core.StateCodec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.rules.TemporaryFolder
+import org.robolectric.RobolectricTestRunner
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+@RunWith(RobolectricTestRunner::class)
+class BackupManagerTest {
+    @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun previewRejectsMalformedState() = runBlocking {
+        val root = temporary.newFolder()
+        val manager = manager(root)
+
+        try {
+            manager.preview(backup("state.json" to "{broken"))
+            fail("malformed backup state must be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertFalse(error.message.isNullOrBlank())
+        }
+        assertTrue(File(root, ".pending").listFiles().isNullOrEmpty())
+    }
+
+    @Test fun previewRejectsPreferenceValuesThatWouldBeSilentlyNormalized() = runBlocking {
+        val manager = manager()
+        val encoded = StateCodec.encode(LibraryState())
+        val malformed = encoded.replace("\"display\":\"SYSTEM\"", "\"display\":\"UNKNOWN\"")
+        assertFalse("test fixture must contain the expected preference field", malformed == encoded)
+
+        try {
+            manager.preview(backup("state.json" to malformed))
+            fail("invalid preference enum must not be replaced with a default")
+        } catch (error: IllegalArgumentException) {
+            assertFalse(error.message.isNullOrBlank())
+        }
+    }
+
+    @Test fun previewRejectsUnrecognizedBookEntries() = runBlocking {
+        val state = LibraryState(books = listOf(Book("book-1", "Book", format = "TXT", bytes = 4, characters = 4, chapters = 1)))
+        val manager = manager()
+        val input = backup(
+            "state.json" to StateCodec.encode(state),
+            "books/book-1/body.txt" to "body",
+            "books/book-1/index.json" to "4\n[chapters]\n0\t4\t开篇\n[checkpoints]\n0\t0\n4\t4\n",
+            "books/book-1/unexpected.bin" to "unexpected"
+        )
+
+        try {
+            manager.preview(input)
+            fail("unrecognized backup entries must be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertFalse(error.message.isNullOrBlank())
+        }
+    }
+
+    @Test fun previewRemovesPartialArchiveWhenInputReadFails() = runBlocking {
+        val root = temporary.newFolder()
+        val manager = manager(root)
+        val input = object : InputStream() {
+            private var sentPrefix = false
+
+            override fun read(): Int = throw IOException("synthetic input failure")
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (sentPrefix) throw IOException("synthetic input failure")
+                sentPrefix = true
+                buffer[offset] = 'P'.code.toByte()
+                return 1
+            }
+        }
+
+        try {
+            manager.preview(input)
+            fail("input read failure must abort preview")
+        } catch (error: IOException) {
+            assertEquals("synthetic input failure", error.message)
+        }
+
+        assertTrue(File(root, ".pending").listFiles().isNullOrEmpty())
+    }
+
+    @Test fun previewRejectsOversizedHashEntry() = runBlocking {
+        val state = LibraryState(books = listOf(Book("book-1", "Book", format = "TXT", bytes = 4, characters = 4, chapters = 1)))
+        val manager = manager()
+
+        try {
+            manager.preview(
+                backup(
+                    "state.json" to StateCodec.encode(state),
+                    "books/book-1/body.txt" to "body",
+                    "books/book-1/index.json" to "4\n[chapters]\n0\t4\t开篇\n[checkpoints]\n0\t0\n4\t4\n",
+                    "books/book-1/source.sha256" to "0".repeat(1024)
+                )
+            )
+            fail("oversized source hash entry must be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertFalse(error.message.isNullOrBlank())
+        }
+    }
+
+    @Test fun restoreRejectsArchiveChangedAfterPreviewWithoutPublishingBooks() = runBlocking {
+        val root = temporary.newFolder()
+        val manager = manager(root)
+        val state = LibraryState(books = listOf(Book("book-1", "Book", format = "TXT", bytes = 4, characters = 4, chapters = 1)))
+        val preview = manager.preview(
+            backup(
+                "state.json" to StateCodec.encode(state),
+                "books/book-1/body.txt" to "body",
+                "books/book-1/index.json" to "4\n[chapters]\n0\t4\t开篇\n[checkpoints]\n0\t0\n4\t4\n"
+            )
+        )
+        preview.source.writeBytes(
+            backup(
+                "state.json" to StateCodec.encode(state),
+                "books/book-1/body.txt" to "body"
+            ).readBytes()
+        )
+
+        try {
+            manager.restore(preview, keepSettings = false)
+            fail("restore must reject a changed archive missing a required index")
+        } catch (error: IllegalArgumentException) {
+            assertFalse(error.message.isNullOrBlank())
+        } finally {
+            manager.discard(preview)
+        }
+
+        assertFalse(File(root, "books/book-1").exists())
+        assertTrue(File(root, ".pending").listFiles().isNullOrEmpty())
+    }
+
+    @Test fun restoreRejectsBodyAndIndexThatDisagreeWithStateMetadata() = runBlocking {
+        val root = temporary.newFolder()
+        val manager = manager(root)
+        val state = LibraryState(books = listOf(Book("book-1", "Book", format = "TXT", bytes = 4, characters = 5, chapters = 1)))
+        var preview: BackupPreview? = null
+
+        try {
+            preview = manager.preview(backup(
+                "state.json" to StateCodec.encode(state),
+                "books/book-1/body.txt" to "body",
+                "books/book-1/index.json" to "4\n[chapters]\n0\t4\t开篇\n[checkpoints]\n0\t0\n4\t4\n"
+            ))
+            manager.restore(requireNotNull(preview), keepSettings = false)
+            fail("body and index must match the book metadata")
+        } catch (error: IllegalArgumentException) {
+            assertFalse(error.message.isNullOrBlank())
+        } finally {
+            preview?.let(manager::discard)
+        }
+
+        assertTrue(File(root, "books").listFiles().isNullOrEmpty())
+    }
+
+    @Test fun restorePreservesLibraryChangesCommittedWhileArchiveIsStaged() = runBlocking {
+        val root = temporary.newFolder()
+        val store = libraryStore(root)
+        val manager = BackupManager(root, store)
+        val body = "x".repeat(12_000_000)
+        val existing = Book("existing", "Existing", format = "TXT", bytes = 1, characters = 1, chapters = 1)
+        store.replace(LibraryState(books = listOf(existing)))
+        val state = LibraryState(
+            books = listOf(Book("incoming", "Incoming", format = "TXT", bytes = body.length.toLong(), characters = body.length, chapters = 1))
+        )
+        val preview = manager.preview(
+            backup(
+                "state.json" to StateCodec.encode(state),
+                "books/incoming/body.txt" to body,
+                "books/incoming/index.json" to backupIndex(body.length)
+            )
+        )
+        val restore = async(Dispatchers.IO) { manager.restore(preview, keepSettings = false) }
+
+        try {
+            val stagedBody = withTimeout(30_000) {
+                while (true) {
+                    val bodyFile = File(root, ".pending").walkTopDown()
+                        .firstOrNull { it.isFile && it.name == "body.txt" && it.parentFile?.parentFile?.parentFile?.name?.startsWith("restore-") == true }
+                    if (bodyFile != null && bodyFile.length() >= 128 * 1024) return@withTimeout bodyFile
+                    check(!restore.isCompleted) { "restore finished before its staged body became observable" }
+                    delay(5)
+                }
+                error("unreachable")
+            }
+            assertTrue(stagedBody.isFile)
+
+            val concurrentDay = DailyReading("2026-01-02", 120)
+            store.update { current ->
+                current.copy(
+                    books = current.books.map { if (it.id == existing.id) it.copy(progress = 1) else it },
+                    preferences = current.preferences.copy(readingSpeed = 400),
+                    days = listOf(concurrentDay)
+                )
+            }
+
+            assertEquals(1, restore.await())
+            val restored = store.state.first()
+            assertEquals(listOf(concurrentDay), restored.days)
+            assertEquals(400, restored.preferences.readingSpeed)
+            assertEquals(1, restored.books.first { it.id == existing.id }.progress)
+            assertEquals(setOf("existing", "incoming"), restored.books.map { it.id }.toSet())
+        } finally {
+            manager.discard(preview)
+            restore.cancel()
+        }
+    }
+
+    private fun manager(root: File = temporary.newFolder()): BackupManager {
+        return BackupManager(root, libraryStore(root))
+    }
+
+    private fun libraryStore(root: File): LibraryStore {
+        val base = ApplicationProvider.getApplicationContext<Context>()
+        val files = File(root, "app-files").apply { mkdirs() }
+        val context = object : ContextWrapper(base) {
+            override fun getApplicationContext(): Context = this
+            override fun getFilesDir(): File = files
+        }
+        return LibraryStore(context)
+    }
+
+    private fun backupIndex(length: Int): String = buildString {
+        append("$length\n[chapters]\n0\t$length\tIncoming\n[checkpoints]\n")
+        var chars = 0
+        while (chars < length) {
+            append("$chars\t$chars\n")
+            chars += 4096
+        }
+        append("$length\t$length\n")
+    }
+
+    private fun backup(vararg entries: Pair<String, String>): ByteArrayInputStream {
+        val bytes = ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { zip ->
+            entries.forEach { (name, value) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(value.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }
+        return ByteArrayInputStream(bytes.toByteArray())
+    }
+}

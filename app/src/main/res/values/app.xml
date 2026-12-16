@@ -1,0 +1,1 @@
+<resources><string name="app_name">WatchReader</string><style name="ReaderWindow" parent="android:style/Theme.Material.NoActionBar"><item name="android:fontFamily">sans</item><item name="android:colorAccent">#91CEFF</item><item name="android:windowActionModeOverlay">true</item></style></resources>

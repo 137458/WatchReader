@@ -1,0 +1,75 @@
+package com.watchreader.core
+
+import java.util.UUID
+import kotlin.math.roundToInt
+
+enum class DisplayMode { SYSTEM, LIGHT, DARK }
+enum class FontMode { SANS, SERIF, MONO }
+enum class TapMode { LEFT_RIGHT, VERTICAL, OFF }
+enum class SortMode { RECENT, TITLE, PROGRESS }
+
+data class Bookmark(
+    val id: String = UUID.randomUUID().toString(),
+    val offset: Int,
+    val label: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class Book(
+    val id: String,
+    val title: String,
+    val author: String = "",
+    val format: String,
+    val fingerprint: String = "",
+    val bytes: Long,
+    val characters: Int,
+    val chapters: Int,
+    val progress: Int = 0,
+    val addedAt: Long = System.currentTimeMillis(),
+    val openedAt: Long = addedAt,
+    val bookmarks: List<Bookmark> = emptyList()
+) {
+    val fraction: Float get() = if (characters <= 0) 0f else (progress.toFloat() / characters).coerceIn(0f, 1f)
+    val percent: Int get() = (fraction * 100).roundToInt()
+}
+
+data class Preferences(
+    val display: DisplayMode = DisplayMode.SYSTEM,
+    val font: FontMode = FontMode.SANS,
+    val textSize: Int = 17,
+    val lineSpacing: Float = 1.35f,
+    val cleanTypography: Boolean = true,
+    val keepScreenOn: Boolean = true,
+    val haptics: Boolean = true,
+    val tapMode: TapMode = TapMode.LEFT_RIGHT,
+    val sort: SortMode = SortMode.RECENT,
+    val readingSpeed: Int = 260,
+    val autoAdvance: Boolean = false
+) {
+    fun bounded() = copy(
+        textSize = textSize.coerceIn(12, 26),
+        lineSpacing = lineSpacing.coerceIn(1f, 2f),
+        readingSpeed = readingSpeed.coerceIn(60, 900)
+    )
+}
+
+data class DailyReading(val day: String, val seconds: Long)
+
+data class LibraryState(
+    val books: List<Book> = emptyList(),
+    val preferences: Preferences = Preferences(),
+    val days: List<DailyReading> = emptyList(),
+    val lastBookId: String? = null,
+    val version: Int = 1
+) {
+    fun normalized(): LibraryState = copy(
+        books = books.distinctBy { it.id },
+        preferences = preferences.bounded(),
+        days = days.distinctBy { it.day }.sortedByDescending { it.day }.take(90)
+    )
+}
+
+data class ImportProgress(val active: Boolean = false, val label: String = "", val done: Long = 0L, val total: Long = 0L)
+data class SearchHit(val bookId: String, val offset: Int, val context: String)
+data class ReaderPage(val offset: Int, val text: String, val chapter: ChapterInfo, val progress: Float)
+data class ChapterInfo(val title: String, val start: Int, val end: Int)
