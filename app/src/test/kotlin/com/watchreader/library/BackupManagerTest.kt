@@ -7,6 +7,7 @@ import com.watchreader.core.Book
 import com.watchreader.core.DailyReading
 import com.watchreader.core.LibraryState
 import com.watchreader.core.StateCodec
+import com.watchreader.text.DocumentBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -27,6 +29,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -45,6 +48,90 @@ class BackupManagerTest {
             assertFalse(error.message.isNullOrBlank())
         }
         assertTrue(File(root, ".pending").listFiles().isNullOrEmpty())
+    }
+
+    @Test fun exportAndRestorePreserveOriginalSourceBytesAndName() = runBlocking {
+        val sourceBytes = "第一章 海风\n灯塔".toByteArray(Charsets.UTF_8)
+        val fingerprint = MessageDigest.getInstance("SHA-256").digest(sourceBytes)
+            .joinToString("") { "%02x".format(it) }
+        val sourceRoot = temporary.newFolder()
+        val sourceStore = libraryStore(sourceRoot)
+        val sourceManager = BackupManager(sourceRoot, sourceStore)
+        val bookDirectory = File(sourceRoot, "books/book-1").apply { assertTrue(mkdirs()) }
+        val index = DocumentBuilder.write("第一章 海风\n灯塔", bookDirectory)
+        File(bookDirectory, "source.bin").writeBytes(sourceBytes)
+        File(bookDirectory, "source.sha256").writeText(fingerprint)
+        sourceStore.replace(
+            LibraryState(
+                books = listOf(
+                    Book(
+                        id = "book-1",
+                        title = "海边",
+                        format = "TXT",
+                        fingerprint = fingerprint,
+                        bytes = sourceBytes.size.toLong(),
+                        characters = index.length,
+                        chapters = index.chapters.size,
+                        sourceName = "original.txt"
+                    )
+                )
+            )
+        )
+        val archive = ByteArrayOutputStream()
+        sourceManager.export(archive)
+
+        val restoredRoot = temporary.newFolder()
+        val restoredStore = libraryStore(restoredRoot)
+        val restoredManager = BackupManager(restoredRoot, restoredStore)
+        val preview = restoredManager.preview(ByteArrayInputStream(archive.toByteArray()))
+
+        assertEquals("original.txt", preview.state.books.single().sourceName)
+        assertEquals(1, restoredManager.restore(preview, keepSettings = true))
+        val restoredBook = restoredStore.state.first().books.single()
+        assertEquals("original.txt", restoredBook.sourceName)
+        assertArrayEquals(
+            sourceBytes,
+            File(restoredRoot, "books/${restoredBook.id}/source.bin").readBytes()
+        )
+    }
+
+    @Test fun backupPreviewAcceptsSupplementaryCharacterAtCheckpointBoundary() = runBlocking {
+        val body = "a".repeat(4095) + "😀"
+        val sourceBytes = body.toByteArray(Charsets.UTF_8)
+        val fingerprint = MessageDigest.getInstance("SHA-256").digest(sourceBytes)
+            .joinToString("") { "%02x".format(it) }
+        val root = temporary.newFolder()
+        val store = libraryStore(root)
+        val manager = BackupManager(root, store)
+        val bookDirectory = File(root, "books/book-boundary").apply { assertTrue(mkdirs()) }
+        val index = DocumentBuilder.write(body, bookDirectory)
+        File(bookDirectory, "source.bin").writeBytes(sourceBytes)
+        File(bookDirectory, "source.sha256").writeText(fingerprint)
+        store.replace(
+            LibraryState(
+                books = listOf(
+                    Book(
+                        id = "book-boundary",
+                        title = "Checkpoint boundary",
+                        format = "TXT",
+                        fingerprint = fingerprint,
+                        bytes = sourceBytes.size.toLong(),
+                        characters = index.length,
+                        chapters = index.chapters.size,
+                        sourceName = "boundary.txt"
+                    )
+                )
+            )
+        )
+        val archive = ByteArrayOutputStream()
+        manager.export(archive)
+
+        val preview = manager.preview(ByteArrayInputStream(archive.toByteArray()))
+        try {
+            assertEquals(body.length, preview.state.books.single().characters)
+        } finally {
+            manager.discard(preview)
+        }
     }
 
     @Test fun previewRejectsPreferenceValuesThatWouldBeSilentlyNormalized() = runBlocking {

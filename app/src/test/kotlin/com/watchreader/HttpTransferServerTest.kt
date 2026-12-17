@@ -67,6 +67,27 @@ class HttpTransferServerTest {
     }
 
     @Test
+    fun uploadProgressKeepsTheServerAddress() {
+        val latestState = AtomicReference(TransferState())
+        val server = HttpTransferServer(temporaryFolder.newFolder("progress-address")) { _, _ -> }
+        try {
+            server.start { latestState.set(it) }
+            val startedState = latestState.get()
+            assertTrue("server should publish a reachable address", startedState.address != null)
+
+            val response = upload(startedState, "book.txt", "payload")
+            val progressState = latestState.get()
+
+            assertTrue(response.startsWith("HTTP/1.1 201 "))
+            assertEquals(startedState.address, progressState.address)
+            assertEquals("upload progress should be reported", 7L, progressState.received)
+            assertTrue(progressState.running)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
     fun rejectsRequestHeadersThatEndBeforeTheHeaderTerminator() {
         val server = HttpTransferServer(temporaryFolder.newFolder("incomplete")) { _, _ -> }
         try {

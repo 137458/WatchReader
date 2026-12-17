@@ -9,9 +9,15 @@
 - Restore the saved in-reading selection only after the library has loaded and validated the requested book.
 - Bound PalmDOC declared expansion and back-reference output; apply normalized crown deltas without extra scroll amplification.
 - Tie transfer listening to the foreground lifecycle, bound concurrent clients, and reject incomplete HTTP headers; apply updated haptics settings to active RSVP input.
+- Keep queued crown events ordered under UI backpressure, match OPPO Settings linearmotor effect 302 with replace-pending scheduling, and pin the Settings title while its list scrolls.
 
 ### Improved
+- Reworked the bookshelf, search, settings, chapter, bookmark, RSVP, and transfer screens around round-watch safe areas and Wear Compose controls; routed crown input through scaling lists and added swipe-back navigation.
+- Made search results open at the matched text offset, kept reader controls collapsed until requested, and preserved the transfer address while upload progress changes.
+- Prioritized books on populated shelves, aligned reader controls to the round safe area, and added scannable transfer QR codes and contextual chapter/bookmark navigation.
 - Apply full Material 3 color roles through the Wear theme bridge and use compact single-choice controls for theme and font settings.
+- Keep the search field visible while scrolling results, show RSVP position and crown-rate guidance with a direct return action, and expose blocking overlays as titled accessibility panes.
+- Restore discrete focus-crown navigation on the transfer screen and declare semantic roles for custom reading tap controls.
 
 ## 3.0.0 - 2026-12-15
 

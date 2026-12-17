@@ -27,7 +27,8 @@ data class Book(
     val progress: Int = 0,
     val addedAt: Long = System.currentTimeMillis(),
     val openedAt: Long = addedAt,
-    val bookmarks: List<Bookmark> = emptyList()
+    val bookmarks: List<Bookmark> = emptyList(),
+    val sourceName: String = ""
 ) {
     val fraction: Float get() = if (characters <= 0) 0f else (progress.toFloat() / characters).coerceIn(0f, 1f)
     val percent: Int get() = (fraction * 100).roundToInt()

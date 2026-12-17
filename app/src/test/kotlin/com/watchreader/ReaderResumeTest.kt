@@ -23,4 +23,17 @@ class ReaderResumeTest {
     @Test fun missingRequestedBookDoesNotRestoreLastBook() {
         assertNull(ReaderResume.resolveBookId(null, books))
     }
+
+    @Test fun searchHitTakesPriorityOverSavedProgress() {
+        assertEquals(120, ReaderResume.resolveInitialOffset(40, 120, 500))
+    }
+
+    @Test fun savedProgressIsUsedWhenThereIsNoSearchHit() {
+        assertEquals(40, ReaderResume.resolveInitialOffset(40, null, 500))
+    }
+
+    @Test fun requestedOffsetIsClampedToDocumentBounds() {
+        assertEquals(0, ReaderResume.resolveInitialOffset(40, -8, 500))
+        assertEquals(500, ReaderResume.resolveInitialOffset(40, 800, 500))
+    }
 }

@@ -17,6 +17,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -61,6 +62,11 @@ class BackupManager(private val root: File, private val store: LibraryStore) {
                 writeFileEntry(zip, "books/${book.id}/index.json", index, indexLimit(book))
                 val sourceHash = File(dir, "source.sha256")
                 if (sourceHash.isFile) writeFileEntry(zip, "books/${book.id}/source.sha256", sourceHash, MAX_HASH_BYTES)
+                val original = File(dir, "source.bin")
+                if (original.isFile) {
+                    require(original.length() == book.bytes) { "书籍原件大小与元数据不一致：${book.title}" }
+                    writeFileEntry(zip, "books/${book.id}/source.bin", original, BookStorage.MAX_BYTES)
+                }
             }
         }
     }
@@ -170,6 +176,7 @@ class BackupManager(private val root: File, private val store: LibraryStore) {
                     descriptors["books/${book.id}/body.txt"] = EntryDescriptor(book, "body")
                     descriptors["books/${book.id}/index.json"] = EntryDescriptor(book, "index")
                     descriptors["books/${book.id}/source.sha256"] = EntryDescriptor(book, "hash")
+                    descriptors["books/${book.id}/source.bin"] = EntryDescriptor(book, "source")
                 }
                 val duplicateAllowance = duplicatePayloadBytes(current, incoming)
                 val budget = ExpansionBudget(addSaturated((root.usableSpace - FREE_SPACE_RESERVE).coerceAtLeast(0L), duplicateAllowance))
@@ -179,6 +186,7 @@ class BackupManager(private val root: File, private val store: LibraryStore) {
                 val bodyMetrics = HashMap<String, BodyMetrics>()
                 val indexMetrics = HashMap<String, IndexMetrics>()
                 val hashSeen = HashSet<String>()
+                val sourceSeen = HashSet<String>()
 
                 while (true) {
                     val entry = zip.nextEntry ?: break
@@ -204,6 +212,10 @@ class BackupManager(private val root: File, private val store: LibraryStore) {
                             }
                             hashSeen += descriptor.book.id
                         }
+                        "source" -> {
+                            readSource(zip, output, budget, descriptor.book)
+                            sourceSeen += descriptor.book.id
+                        }
                         else -> error("备份条目类型无效")
                     }
                     zip.closeEntry()
@@ -217,6 +229,7 @@ class BackupManager(private val root: File, private val store: LibraryStore) {
                     if (book.fingerprint.isNotBlank() && book.id in hashSeen) {
                         require(book.fingerprint.matches(fingerprintPattern)) { "书籍指纹无效" }
                     }
+                    if (book.sourceName.isNotBlank()) require(book.id in sourceSeen) { "备份缺少原始书籍文件" }
                 }
                 return incoming
             }
@@ -281,11 +294,13 @@ class BackupManager(private val root: File, private val store: LibraryStore) {
             require(previousEnd == book.characters) { "索引章节范围与正文不一致" }
             require(boundedLine(reader, 32) == "[checkpoints]") { "索引偏移区段无效" }
 
-            val checkpointCount = ((book.characters.toLong() + 4095L) / 4096L + 1L).toInt()
+            val maximumCheckpointCount = ((book.characters.toLong() + 4095L) / 4096L + 1L).toInt()
+            val checkpoints = ArrayList<Pair<Int, Long>>(maximumCheckpointCount)
             var previousChars = -1
             var previousBytes = -1L
-            repeat(checkpointCount) {
-                val line = boundedLine(reader, 64) ?: error("索引偏移不完整")
+            while (true) {
+                val line = boundedLine(reader, 64) ?: break
+                require(checkpoints.size < maximumCheckpointCount) { "索引偏移条目过多" }
                 val parts = line.split('\t')
                 require(parts.size == 2) { "索引偏移格式无效" }
                 val chars = parts[0].toIntOrNull() ?: error("索引字符偏移无效")
@@ -293,10 +308,19 @@ class BackupManager(private val root: File, private val store: LibraryStore) {
                 require(chars in 0..book.characters && bytes >= 0)
                 if (previousChars < 0) require(chars == 0 && bytes == 0L)
                 else require(chars > previousChars && bytes > previousBytes)
+                checkpoints += chars to bytes
                 previousChars = chars
                 previousBytes = bytes
             }
-            require(previousChars == book.characters && boundedLine(reader, 1) == null) { "索引末尾无效" }
+            require(
+                checkpoints.size >= 2 &&
+                    (checkpoints.size == maximumCheckpointCount || checkpoints.size == maximumCheckpointCount - 1) &&
+                    previousChars == book.characters
+            ) { "索引末尾无效" }
+            checkpoints.drop(1).dropLast(1).forEachIndexed { index, checkpoint ->
+                val expected = (index + 1L) * 4096L
+                require(checkpoint.first.toLong() in expected..(expected + 1L)) { "索引偏移间距无效" }
+            }
             return IndexMetrics(previousBytes)
         } finally {
             output?.close()
@@ -319,6 +343,29 @@ class BackupManager(private val root: File, private val store: LibraryStore) {
                 result.write(buffer, 0, count)
             }
             return result.toByteArray()
+        } finally {
+            output?.close()
+        }
+    }
+
+    private fun readSource(
+        zip: InputStream,
+        output: OutputStream?,
+        budget: ExpansionBudget,
+        book: Book
+    ) {
+        val entry = boundedEntry(zip, output, BookStorage.MAX_BYTES, budget)
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(COPY_BUFFER_SIZE)
+        try {
+            while (true) {
+                val count = entry.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+            require(entry.bytesRead == book.bytes) { "原始书籍文件大小与元数据不一致" }
+            val fingerprint = digest.digest().joinToString("") { "%02x".format(it) }
+            require(book.fingerprint.isBlank() || fingerprint == book.fingerprint) { "原始书籍文件指纹不一致" }
         } finally {
             output?.close()
         }
@@ -398,6 +445,10 @@ class BackupManager(private val root: File, private val store: LibraryStore) {
         for (index in 0 until books.length()) {
             val book = books.getJSONObject(index)
             listOf("id", "title", "author", "format", "fingerprint").forEach { requireString(book, it) }
+            require(!book.has("sourceName") || book.get("sourceName") is String) { "书籍来源文件名字段无效" }
+            if (book.has("sourceName")) require(book.getString("sourceName").length <= 160 && book.getString("sourceName").none(Char::isISOControl)) {
+                "书籍来源文件名字段无效"
+            }
             listOf("bytes", "characters", "chapters", "progress", "addedAt", "openedAt").forEach { integerField(book, it) }
             val bookmarks = book.getJSONArray("bookmarks")
             for (bookmarkIndex in 0 until bookmarks.length()) {
@@ -428,6 +479,7 @@ class BackupManager(private val root: File, private val store: LibraryStore) {
         state.books.forEach { book ->
             require(book.id.matches(bookIdPattern)) { "书籍标识无效" }
             require(book.fingerprint.isBlank() || book.fingerprint.matches(fingerprintPattern)) { "书籍指纹无效" }
+            require(book.sourceName.length <= 160 && book.sourceName.none(Char::isISOControl)) { "书籍来源文件名无效" }
             require(book.bytes in 1..BookStorage.MAX_BYTES) { "书籍原件大小无效" }
             require(book.characters in 1..MAX_BOOK_TEXT_CHARS && book.chapters in 1..book.characters) { "书籍正文元数据无效" }
             require(book.progress in 0..book.characters) { "书籍阅读进度无效" }
@@ -518,6 +570,7 @@ class BackupManager(private val root: File, private val store: LibraryStore) {
             total = addSaturated(total, File(directory, "body.txt").length())
             total = addSaturated(total, File(directory, "index.json").length())
             total = addSaturated(total, File(directory, "source.sha256").length().coerceAtMost(MAX_HASH_BYTES))
+            total = addSaturated(total, File(directory, "source.bin").length().coerceAtMost(BookStorage.MAX_BYTES))
         }
         return total
     }

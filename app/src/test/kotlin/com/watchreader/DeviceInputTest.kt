@@ -27,6 +27,11 @@ class DeviceInputTest {
         assertEquals(-1, CrownInput.pixels(-1f, 1f))
     }
 
+    @Test fun focusInputUsesTheFullSystemFactorWithoutScrollDamping() {
+        assertEquals(6f, CrownInput.focusPixels(3f, 2f), 0f)
+        assertEquals(-3f, CrownInput.focusPixels(-1.5f, 2f), 0f)
+    }
+
     @Test fun scrollUsesNormalizedPixelsAndClampsBothEdges() {
         assertEquals(105, CrownInput.scrollTarget(100, 1000, 5))
         assertEquals(0, CrownInput.scrollTarget(2, 100, -5))
@@ -53,9 +58,15 @@ class DeviceInputTest {
     @Test fun roundSafeAreaUsesCurrentSmallerWindowDimensions() {
         val insets = RoundLayout.insets(240f, 240f)
 
-        assertEquals(17.52f, insets.horizontal, 0.01f)
+        assertEquals(27.13f, insets.horizontal, 0.02f)
         assertEquals(44f, insets.top, 0f)
         assertEquals(56f, insets.bottom, 0f)
+    }
+
+    @Test fun roundSafeAreaFitsTheNarrowestCircleChordInContentBand() {
+        val insets = RoundLayout.insets(233f, 233f)
+
+        assertEquals(25.31f, insets.horizontal, 0.02f)
     }
 
     @Test fun rectangularScreenUsesNonRoundInsets() {

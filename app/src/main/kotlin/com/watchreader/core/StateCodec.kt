@@ -22,6 +22,7 @@ object StateCodec {
                     put("id", b.id); put("title", b.title); put("author", b.author); put("format", b.format); put("fingerprint", b.fingerprint)
                     put("bytes", b.bytes); put("characters", b.characters); put("chapters", b.chapters)
                     put("progress", b.progress); put("addedAt", b.addedAt); put("openedAt", b.openedAt)
+                    put("sourceName", b.sourceName)
                     put("bookmarks", JSONArray().apply { b.bookmarks.forEach { n -> put(JSONObject().put("id", n.id).put("offset", n.offset).put("label", n.label).put("createdAt", n.createdAt)) } })
                 })
             }
@@ -63,6 +64,9 @@ object StateCodec {
                 val chapters = requiredInt(b, "chapters")
                 val progress = requiredInt(b, "progress")
                 val fingerprint = b.getString("fingerprint")
+                require(!b.has("sourceName") || b.get("sourceName") is String) { "书籍来源文件名无效" }
+                val sourceName = b.optString("sourceName", "")
+                require(sourceName.length <= 160 && sourceName.none(Char::isISOControl)) { "书籍来源文件名无效" }
                 require(bytes in 1..MAX_BOOK_BYTES) { "书籍原件大小无效" }
                 require(characters in 1..MAX_BOOK_CHARACTERS && chapters in 1..characters) { "书籍正文元数据无效" }
                 require(progress in 0..characters) { "书籍阅读进度无效" }
@@ -72,6 +76,7 @@ object StateCodec {
                     format = b.getString("format"), fingerprint = fingerprint, bytes = bytes, characters = characters,
                     chapters = chapters, progress = progress, addedAt = requiredLong(b, "addedAt"),
                     openedAt = requiredLong(b, "openedAt"),
+                    sourceName = sourceName,
                     bookmarks = b.getJSONArray("bookmarks").toList {
                         requireFields(it, "id", "offset", "label", "createdAt")
                         val bookmarkId = it.getString("id")

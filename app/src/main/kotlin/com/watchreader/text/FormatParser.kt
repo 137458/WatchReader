@@ -1,10 +1,18 @@
 package com.watchreader.text
 
 import org.jsoup.Jsoup
+import org.jsoup.parser.Parser
+import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FilterInputStream
+import java.io.InputStream
+import java.io.InputStreamReader
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.Charset
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -32,10 +40,31 @@ object FormatParser {
         }.copy(sourceBytes = bytes.size.toLong())
     }
 
+    fun parse(name: String, source: File): ParsedBook {
+        require(source.isFile && source.length() in 1..(64L * 1024 * 1024)) { "源文件大小无效" }
+        val ext = extension.find(name.lowercase())?.groupValues?.get(1) ?: "txt"
+        val parsed = when (ext) {
+            "epub" -> parseEpub(source)
+            "html", "htm", "xhtml" -> parseMarkup(source, "HTML")
+            "fb2" -> parseFb2(source)
+            "mobi", "prc", "azw" -> parsePalm(source.readBytes(), ext.uppercase())
+            "md", "markdown" -> parseText(source, "Markdown")
+            else -> parseText(source, "TXT")
+        }
+        require(parsed.text.length <= MAX_TEXT_CHARS) { "正文过长，超过设备安全上限" }
+        return parsed.copy(sourceBytes = source.length())
+    }
+
     private fun parseText(bytes: ByteArray, format: String): ParsedBook {
         val text = decode(bytes)
         val title = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(100) ?: "未命名"
         return ParsedBook(title, "", format, text, bytes.size.toLong())
+    }
+
+    private fun parseText(source: File, format: String): ParsedBook {
+        val text = decode(source)
+        val title = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(100) ?: "未命名"
+        return ParsedBook(title, "", format, text, source.length())
     }
 
     private fun parseMarkup(bytes: ByteArray, format: String): ParsedBook {
@@ -43,6 +72,13 @@ object FormatParser {
         doc.select("script,style,noscript,svg,template").remove()
         val title = doc.title().ifBlank { doc.selectFirst("h1,h2")?.text().orEmpty() }.ifBlank { "未命名" }
         return ParsedBook(title.take(100), "", format, doc.body().wholeText(), bytes.size.toLong())
+    }
+
+    private fun parseMarkup(source: File, format: String): ParsedBook {
+        val doc = source.inputStream().use { Jsoup.parse(it, null, "") }
+        doc.select("script,style,noscript,svg,template").remove()
+        val title = doc.title().ifBlank { doc.selectFirst("h1,h2")?.text().orEmpty() }.ifBlank { "未命名" }
+        return ParsedBook(title.take(100), "", format, doc.body().wholeText(), source.length())
     }
 
     private fun parseFb2(bytes: ByteArray): ParsedBook {
@@ -54,23 +90,44 @@ object FormatParser {
         return ParsedBook(title.take(100), author.take(100), "FB2", body?.wholeText().orEmpty(), bytes.size.toLong())
     }
 
+    private fun parseFb2(source: File): ParsedBook {
+        val doc = source.inputStream().use { Jsoup.parse(it, null, "", Parser.xmlParser()) }
+        val title = doc.selectFirst("book-title")?.text().orEmpty().ifBlank { "未命名" }
+        val author = doc.selectFirst("author")?.text().orEmpty()
+        val body = doc.select("body").firstOrNull()
+        body?.select("binary")?.remove()
+        return ParsedBook(title.take(100), author.take(100), "FB2", body?.wholeText().orEmpty(), source.length())
+    }
+
     private fun parseEpub(bytes: ByteArray): ParsedBook {
         val temp = createTempFile("watchreader-", ".epub").toFile()
         temp.writeBytes(bytes)
         try {
-            ZipFile(temp).use { zip ->
+            return parseEpub(temp)
+        } finally { temp.delete() }
+    }
+
+    private fun parseEpub(source: File): ParsedBook {
+        ZipFile(source).use { zip ->
                 val containerEntry = zip.getEntry("META-INF/container.xml") ?: error("EPUB 缺少 container.xml")
                 val container = zip.getInputStream(containerEntry).use { readBounded(it, MAX_EPUB_METADATA_BYTES) }.toString(Charsets.UTF_8)
-                val root = Regex("""full-path\s*=\s*[\"']([^\"']+)[\"']""").find(container)?.groupValues?.get(1) ?: error("EPUB 缺少 OPF")
+                val containerDoc = Jsoup.parse(container, "", Parser.xmlParser())
+                val root = containerDoc.getElementsByTag("rootfile").firstOrNull()?.attr("full-path")
+                    ?.takeIf(String::isNotBlank) ?: error("EPUB 缺少 OPF")
                 val opfEntry = zip.getEntry(root) ?: error("EPUB OPF 不存在")
                 val opf = zip.getInputStream(opfEntry).use { readBounded(it, MAX_EPUB_METADATA_BYTES) }.toString(Charsets.UTF_8)
+                val opfDoc = Jsoup.parse(opf, "", Parser.xmlParser())
                 val base = root.substringBeforeLast('/', "")
-                val manifest = Regex("""<item\b[^>]*id=[\"']([^\"']+)[\"'][^>]*href=[\"']([^\"']+)[\"'][^>]*>""", RegexOption.IGNORE_CASE)
-                    .findAll(opf).associate { it.groupValues[1] to resolve(base, it.groupValues[2]) }
-                val spine = Regex("""<itemref\b[^>]*idref=[\"']([^\"']+)[\"'][^>]*/?>""", RegexOption.IGNORE_CASE)
-                    .findAll(opf).mapNotNull { manifest[it.groupValues[1]] }.toList()
-                val title = Regex("""<dc:title[^>]*>(.*?)</dc:title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(opf)?.groupValues?.get(1)?.let { Jsoup.parse(it).text() }.orEmpty().ifBlank { "未命名" }
-                val author = Regex("""<dc:creator[^>]*>(.*?)</dc:creator>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(opf)?.groupValues?.get(1)?.let { Jsoup.parse(it).text() }.orEmpty()
+                val manifest = opfDoc.getElementsByTag("item").mapNotNull { item ->
+                    val id = item.attr("id")
+                    val href = item.attr("href")
+                    if (id.isBlank() || href.isBlank()) null else id to resolve(base, href)
+                }.toMap()
+                val spine = opfDoc.getElementsByTag("itemref").mapNotNull { manifest[it.attr("idref")] }
+                val title = opfDoc.getElementsByTag("dc:title").firstOrNull()?.text().orEmpty().ifBlank {
+                    opfDoc.getElementsByTag("title").firstOrNull()?.text().orEmpty()
+                }.ifBlank { "未命名" }
+                val author = opfDoc.getElementsByTag("dc:creator").firstOrNull()?.text().orEmpty()
                 var expandedSpineBytes = 0L
                 val text = buildString {
                     spine.forEach { path ->
@@ -78,18 +135,17 @@ object FormatParser {
                         val remaining = MAX_EPUB_SPINE_BYTES - expandedSpineBytes
                         require(remaining > 0) { "EPUB 解压正文超过安全上限" }
                         val entryLimit = minOf(MAX_EPUB_ENTRY_BYTES, remaining)
-                        val chapterBytes = zip.getInputStream(entry).use { readBounded(it, entryLimit) }
-                        expandedSpineBytes += chapterBytes.size
-                        val doc = Jsoup.parse(chapterBytes.toString(Charsets.UTF_8), "")
+                        val limited = LimitedInputStream(zip.getInputStream(entry), entryLimit)
+                        val doc = limited.use { Jsoup.parse(it, "UTF-8", "") }
+                        expandedSpineBytes += limited.bytesRead
                         doc.select("script,style,noscript,svg,template").remove()
                         val chapterText = doc.body().wholeText()
                         require(length + chapterText.length + 2 <= MAX_TEXT_CHARS) { "正文过长，超过设备安全上限" }
                         append(chapterText).append("\n\n")
                     }
                 }
-                return ParsedBook(title.take(100), author.take(100), "EPUB", text, bytes.size.toLong())
-            }
-        } finally { temp.delete() }
+                return ParsedBook(title.take(100), author.take(100), "EPUB", text, source.length())
+        }
     }
 
     private fun readBounded(input: java.io.InputStream, limit: Long): ByteArray {
@@ -222,6 +278,82 @@ object FormatParser {
         val utf8 = runCatching { StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString() }.getOrNull()
         if (utf8 != null && utf8.count { it == '\uFFFD' } < 3) return utf8
         return runCatching { Charset.forName("GB18030").decode(ByteBuffer.wrap(bytes)).toString() }.getOrElse { utf8.orEmpty() }
+    }
+
+    private fun decode(source: File): String {
+        val prefix = source.inputStream().use { input ->
+            ByteArray(3).also { bytes ->
+                var offset = 0
+                while (offset < bytes.size) {
+                    val count = input.read(bytes, offset, bytes.size - offset)
+                    if (count < 0) break
+                    offset += count
+                }
+            }
+        }
+        val signature = when {
+            prefix.startsWith(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())) -> StandardCharsets.UTF_8 to 3L
+            prefix.startsWith(byteArrayOf(0xFF.toByte(), 0xFE.toByte())) -> Charsets.UTF_16LE to 2L
+            prefix.startsWith(byteArrayOf(0xFE.toByte(), 0xFF.toByte())) -> Charsets.UTF_16BE to 2L
+            else -> null
+        }
+        if (signature != null) return readText(source, signature.first, signature.second)
+        return try {
+            readText(source, StandardCharsets.UTF_8, 0L)
+        } catch (_: CharacterCodingException) {
+            readText(source, Charset.forName("GB18030"), 0L)
+        }
+    }
+
+    private fun readText(source: File, charset: Charset, skipBytes: Long): String {
+        val builder = StringBuilder(minOf(source.length(), 1024L * 1024).toInt())
+        source.inputStream().buffered().use { input ->
+            var skipped = 0L
+            while (skipped < skipBytes) {
+                val count = input.skip(skipBytes - skipped)
+                if (count > 0) skipped += count else if (input.read() >= 0) skipped++ else break
+            }
+            val decoder = charset.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+            InputStreamReader(input, decoder).use { reader ->
+                val buffer = CharArray(16 * 1024)
+                while (true) {
+                    val count = reader.read(buffer)
+                    if (count < 0) break
+                    require(builder.length.toLong() + count <= MAX_TEXT_CHARS) { "正文过长，超过设备安全上限" }
+                    builder.append(buffer, 0, count)
+                }
+            }
+        }
+        return builder.toString()
+    }
+
+    private class LimitedInputStream(input: InputStream, private val limit: Long) : FilterInputStream(input) {
+        var bytesRead = 0L
+            private set
+
+        override fun read(): Int {
+            if (bytesRead >= limit) return ensureEnd()
+            val value = super.read()
+            if (value >= 0) bytesRead++
+            return value
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (length == 0) return 0
+            if (bytesRead >= limit) return ensureEnd()
+            val allowed = minOf(length.toLong(), limit - bytesRead).toInt()
+            val count = super.read(buffer, offset, allowed)
+            if (count > 0) bytesRead += count
+            return count
+        }
+
+        private fun ensureEnd(): Int {
+            val extra = super.read()
+            require(extra < 0) { "EPUB 条目超过安全上限" }
+            return -1
+        }
     }
 
     private fun ByteArray.startsWith(prefix: ByteArray) = size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }

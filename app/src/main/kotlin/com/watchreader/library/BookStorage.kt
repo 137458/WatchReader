@@ -2,7 +2,7 @@ package com.watchreader.library
 
 import com.watchreader.core.Book
 import com.watchreader.core.LibraryState
-import com.watchreader.core.readBounded
+import com.watchreader.core.SizeLimitExceeded
 import com.watchreader.text.DocumentBuilder
 import com.watchreader.text.DocumentIndex
 import com.watchreader.text.FormatParser
@@ -18,24 +18,43 @@ class BookStorage(private val root: File, private val store: LibraryStore) {
     companion object { const val MAX_BYTES = 64L * 1024 * 1024 }
 
     suspend fun import(name: String, input: InputStream, onProgress: (Long) -> Unit = {}): Book {
-        val bytes = input.use { it.readBounded(MAX_BYTES, onProgress) }
-        val fingerprint = sha256(bytes)
-        var existing: Book? = null
-        store.update { state -> existing = state.books.firstOrNull { it.fingerprint == fingerprint }; state }
-        existing?.let { return it }
-        val parsed = FormatParser.parse(name, bytes)
-        require(parsed.text.length <= 12_000_000) { "正文过长，超过设备安全上限" }
         val id = UUID.randomUUID().toString()
-        val staging = File(root, ".pending/$id").apply { deleteRecursively(); mkdirs() }
+        val staging = File(root, ".pending/$id").apply {
+            deleteRecursively()
+            require(mkdirs()) { "无法创建导入暂存目录" }
+        }
         var published: File? = null
         try {
+            val source = File(staging, "source.bin")
+            val (sourceBytes, fingerprint) = captureSource(input, source, onProgress)
+            var existing: Book? = null
+            store.update { state ->
+                existing = state.books.firstOrNull { it.fingerprint == fingerprint }
+                state
+            }
+            existing?.let {
+                staging.deleteRecursively()
+                return it
+            }
+            val parsed = FormatParser.parse(name, source)
+            require(parsed.text.length <= 12_000_000) { "正文过长，超过设备安全上限" }
             val index = DocumentBuilder.write(parsed.text, staging)
             File(staging, "source.sha256").writeText(fingerprint)
             val target = File(root, "books/$id")
-            target.parentFile?.mkdirs()
+            require(target.parentFile?.isDirectory == true || target.parentFile?.mkdirs() == true) { "无法创建书籍目录" }
             require(staging.renameTo(target)) { "书籍发布失败" }
             published = target
-            val book = Book(id, parsed.title.ifBlank { name }, parsed.author, parsed.format, fingerprint, parsed.sourceBytes, index.length, index.chapters.size)
+            val book = Book(
+                id = id,
+                title = parsed.title.ifBlank { name },
+                author = parsed.author,
+                format = parsed.format,
+                fingerprint = fingerprint,
+                bytes = sourceBytes,
+                characters = index.length,
+                chapters = index.chapters.size,
+                sourceName = name.filterNot(Char::isISOControl).take(160)
+            )
             var winner: Book? = null
             store.update { state ->
                 winner = state.books.firstOrNull { it.fingerprint == fingerprint }
@@ -78,5 +97,26 @@ class BookStorage(private val root: File, private val store: LibraryStore) {
         File(root, "books").listFiles()?.filterNot { it.name in known }?.forEach { it.deleteRecursively() }
     }
 
-    private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    private fun captureSource(input: InputStream, destination: File, onProgress: (Long) -> Unit): Pair<Long, String> {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        input.use { source ->
+            destination.outputStream().buffered().use { output ->
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    if (count == 0) continue
+                    total += count
+                    if (total > MAX_BYTES) throw SizeLimitExceeded(MAX_BYTES)
+                    digest.update(buffer, 0, count)
+                    output.write(buffer, 0, count)
+                    onProgress(total)
+                }
+            }
+        }
+        require(total > 0L) { "文件为空" }
+        val fingerprint = digest.digest().joinToString("") { "%02x".format(it) }
+        return total to fingerprint
+    }
 }

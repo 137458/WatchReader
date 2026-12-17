@@ -7,6 +7,11 @@ data class ReaderTextProjection(
     fun sourceOffset(renderedOffset: Int): Int =
         sourceOffsets[renderedOffset.coerceIn(0, sourceOffsets.lastIndex)]
 
+    fun renderedOffset(sourceOffset: Int): Int {
+        val match = sourceOffsets.binarySearch(sourceOffset)
+        return if (match >= 0) match else (-match - 2).coerceIn(0, text.length)
+    }
+
     companion object {
         fun create(source: String, cleanTypography: Boolean): ReaderTextProjection {
             val text = StringBuilder(source.length)

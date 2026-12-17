@@ -10,6 +10,7 @@ import com.watchreader.core.Bookmark
 import com.watchreader.core.ImportProgress
 import com.watchreader.core.LibraryState
 import com.watchreader.core.Preferences
+import com.watchreader.core.ReadingLedger
 import com.watchreader.core.SearchHit
 import com.watchreader.library.BackupManager
 import com.watchreader.library.BackupPreview
@@ -17,6 +18,7 @@ import com.watchreader.library.BookStorage
 import com.watchreader.library.LibraryStore
 import com.watchreader.text.TextDocument
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,6 +28,10 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,6 +49,8 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     private val backups = BackupManager(File(application.filesDir, "library"), store)
     private val recovery = RecoveryBarrier(viewModelScope, Dispatchers.IO) { storage.recover() }
     private val importMutex = Mutex()
+    private var searchJob: Job? = null
+    private var searchGeneration = 0
     private val resolver = application.contentResolver
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
@@ -200,12 +208,28 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         recovery.runAfterRecovery { store.update { it.copy(preferences = transform(it.preferences).bounded()) } }
     }
 
-    fun search(query: String) = viewModelScope.launch(Dispatchers.IO) {
-        if (query.trim().length < 2) { _search.value = emptyList(); return@launch }
-        _search.value = recovery.runAfterRecovery {
-            val results = ArrayList<SearchHit>()
-            state.value.books.forEach { book -> storage.open(book).use { document -> document.search(query, 25).forEach { results += SearchHit(book.id, it.first, it.second) } } }
-            results
+    fun search(query: String) {
+        searchJob?.cancel()
+        val request = ++searchGeneration
+        _search.value = emptyList()
+        val normalized = query.trim()
+        if (normalized.length < 2) return
+        searchJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(160)
+            val coroutineJob = currentCoroutineContext()[Job]
+            val results = recovery.runAfterRecovery {
+                buildList {
+                    state.value.books.forEach { book ->
+                        coroutineJob?.ensureActive()
+                        storage.open(book).use { document ->
+                            document.search(normalized, 25) { coroutineJob?.isActive == false }
+                                .forEach { add(SearchHit(book.id, it.first, it.second)) }
+                        }
+                    }
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            if (request == searchGeneration) _search.value = results
         }
     }
 
@@ -213,10 +237,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         if (seconds <= 0) return@launch
         val day = LocalDate.now().toString()
         recovery.runAfterRecovery {
-            store.update { state ->
-                val total = state.days.firstOrNull { it.day == day }?.seconds ?: 0L
-                state.copy(days = (state.days.filterNot { it.day == day } + com.watchreader.core.DailyReading(day, total + seconds)).take(90))
-            }
+            store.update { state -> state.copy(days = ReadingLedger.add(state.days, day, seconds)) }
         }
     }
 

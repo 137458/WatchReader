@@ -51,7 +51,7 @@ class TextDocument private constructor(val body: File, val index: DocumentIndex)
         return read(start, min(index.length - start, radius * 2))
     }
 
-    fun search(query: String, limit: Int = 100): List<Pair<Int, String>> {
+    fun search(query: String, limit: Int = 100, shouldStop: () -> Boolean = { false }): List<Pair<Int, String>> {
         val needle = query.trim()
         if (needle.isEmpty()) return emptyList()
         val result = ArrayList<Pair<Int, String>>()
@@ -59,10 +59,12 @@ class TextDocument private constructor(val body: File, val index: DocumentIndex)
         var cursor = 0
         var carry = ""
         while (cursor < index.length && result.size < limit) {
+            if (shouldStop()) return result
             val chunk = carry + read(cursor, chunkSize)
             val base = cursor - carry.length
             var at = 0
             while (result.size < limit) {
+                if (shouldStop()) return result
                 val hit = chunk.indexOf(needle, at, ignoreCase = true)
                 if (hit < 0) break
                 val absolute = base + hit

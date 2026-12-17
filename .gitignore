@@ -49,6 +49,8 @@ docs/*
 !docs/adr/
 docs/adr/*
 !docs/adr/ADR-024*.md
+!docs/adr/ADR-025-wear-semantic-haptics.md
+!docs/adr/ADR-026-oppo-linearmotor-haptics.md
 !docs/DEVICE.md
 AGENTS.md
 .zcodeignore

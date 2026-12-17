@@ -32,4 +32,32 @@ class ReaderTextProjectionTest {
         assertEquals(2, projection.sourceOffset(2))
         assertEquals(4, projection.sourceOffset(Int.MAX_VALUE))
     }
+
+    @Test fun sourceOffsetsMapToThePrecedingVisibleCharacterWhenWhitespaceWasCollapsed() {
+        val projection = ReaderTextProjection.create("a \t b", cleanTypography = true)
+
+        assertEquals(1, projection.renderedOffset(1))
+        assertEquals(1, projection.renderedOffset(2))
+        assertEquals(1, projection.renderedOffset(3))
+        assertEquals(2, projection.renderedOffset(4))
+    }
+
+    @Test fun sourceOffsetsMapAcrossCollapsedParagraphsAndClampBothEnds() {
+        val projection = ReaderTextProjection.create("a\n\n\nb", cleanTypography = true)
+
+        assertEquals(2, projection.renderedOffset(3))
+        assertEquals(3, projection.renderedOffset(4))
+        assertEquals(0, projection.renderedOffset(-100))
+        assertEquals(4, projection.renderedOffset(100))
+    }
+
+    @Test fun uncleanAndEmptyProjectionsKeepSourceCoordinates() {
+        val unclean = ReaderTextProjection.create("海🌊风", cleanTypography = false)
+        val empty = ReaderTextProjection.create("", cleanTypography = true)
+
+        assertEquals(2, unclean.renderedOffset(2))
+        assertEquals(4, unclean.renderedOffset(Int.MAX_VALUE))
+        assertEquals(0, empty.renderedOffset(0))
+        assertEquals(0, empty.renderedOffset(10))
+    }
 }

@@ -9,6 +9,7 @@ import com.watchreader.core.LibraryState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -27,6 +28,22 @@ import java.util.concurrent.atomic.AtomicReference
 @RunWith(RobolectricTestRunner::class)
 class BookStorageTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun importKeepsAnExactPrivateCopyOfTheOriginalFile() = runBlocking {
+        val fixture = fixture()
+        val source = "第一章\n海风与灯塔".toByteArray(Charsets.UTF_8)
+
+        val book = fixture.storage.import("海边.txt", ByteArrayInputStream(source))
+
+        val directory = File(fixture.root, "library/books/${book.id}")
+        assertEquals("海边.txt", book.sourceName)
+        assertEquals(source.size.toLong(), book.bytes)
+        assertArrayEquals(source, File(directory, "source.bin").readBytes())
+        assertEquals(book.fingerprint, File(directory, "source.sha256").readText())
+        assertTrue(File(directory, "body.txt").isFile)
+        assertTrue(File(directory, "index.json").isFile)
+    }
 
     @Test
     fun updateOfMissingBookDoesNotPersistAnInvalidLastBookId() = runBlocking {

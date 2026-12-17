@@ -9,6 +9,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.MotionScheme
 
+internal object WatchMotion {
+    const val DUR_PAGE_ENTER = 300
+    const val DUR_FADE_IN = 200
+    const val DUR_FADE_OUT = 150
+    const val DUR_CONTENT_CHANGE = 200
+    const val DUR_CONTENT_EXIT = 100
+}
+
 private val Dark = darkColorScheme(
     primary = Color(0xFF91CEFF),
     onPrimary = Color(0xFF00344D),

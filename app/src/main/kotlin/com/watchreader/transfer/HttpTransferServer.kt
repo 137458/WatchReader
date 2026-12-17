@@ -51,8 +51,9 @@ class HttpTransferServer(private val staging: File, private val onFile: suspend 
             val socket = listOf(8888, 8080, 8989, 9090, 0).asSequence().mapNotNull { runCatching { ServerSocket(it) }.getOrNull() }.first()
             server = socket
             val workers = executor
-            onState(TransferState(true, localAddress()?.let { "http://$it:${socket.localPort}" }))
-            val acceptor = Thread({ accept(socket, workers, onState) }, "watchreader-transfer-accept").apply { isDaemon = true }
+            val address = localAddress()?.let { "http://$it:${socket.localPort}" }
+            onState(TransferState(true, address))
+            val acceptor = Thread({ accept(socket, workers, address, onState) }, "watchreader-transfer-accept").apply { isDaemon = true }
             acceptThread = acceptor
             acceptor.start()
         } catch (error: Throwable) {
@@ -76,7 +77,7 @@ class HttpTransferServer(private val staging: File, private val onFile: suspend 
         executor.shutdownNow()
     }
 
-    private fun accept(socket: ServerSocket, workers: ExecutorService, onState: (TransferState) -> Unit) {
+    private fun accept(socket: ServerSocket, workers: ExecutorService, address: String?, onState: (TransferState) -> Unit) {
         while (active.get() && !socket.isClosed) {
             val client = try {
                 socket.accept()
@@ -92,7 +93,7 @@ class HttpTransferServer(private val staging: File, private val onFile: suspend 
                     try {
                         workers.execute {
                             try {
-                                handle(client, onState)
+                                handle(client, address, onState)
                             } finally {
                                 clients.remove(client)
                             }
@@ -110,7 +111,7 @@ class HttpTransferServer(private val staging: File, private val onFile: suspend 
         }
     }
 
-    private fun handle(socket: Socket, onState: (TransferState) -> Unit) {
+    private fun handle(socket: Socket, address: String?, onState: (TransferState) -> Unit) {
         socket.use {
             it.soTimeout = 20_000
             val input = BufferedInputStream(it.getInputStream())
@@ -120,7 +121,7 @@ class HttpTransferServer(private val staging: File, private val onFile: suspend 
             if (request.method != "POST" || request.length !in 1..BookStorage.MAX_BYTES || request.name.isNullOrBlank()) { respond(output, 400, "bad request"); return }
             val tmp = File(staging, "upload-${System.nanoTime()}.tmp").apply { parentFile?.mkdirs() }
             try {
-                tmp.outputStream().use { file -> copyExactly(input, file, request.length) { onState(TransferState(true, received = it)) } }
+                tmp.outputStream().use { file -> copyExactly(input, file, request.length) { onState(TransferState(true, address, received = it)) } }
                 tmp.inputStream().use { file -> kotlinx.coroutines.runBlocking { onFile(request.name, file) } }
                 respond(output, 201, "uploaded")
             } catch (error: Exception) { tmp.delete(); respond(output, 400, error.message ?: "upload failed") } finally { tmp.delete() }

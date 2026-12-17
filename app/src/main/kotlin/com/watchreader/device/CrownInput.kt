@@ -16,6 +16,9 @@ object CrownInput {
         return if (value == 0) if (raw > 0) 1 else -1 else value
     }
 
+    fun focusPixels(raw: Float, systemFactor: Float): Float =
+        raw * systemFactor
+
     fun scrollTarget(current: Int, maximum: Int, pixels: Int): Int =
         (current.toLong() + pixels).coerceIn(0L, maximum.coerceAtLeast(0).toLong()).toInt()
 }
