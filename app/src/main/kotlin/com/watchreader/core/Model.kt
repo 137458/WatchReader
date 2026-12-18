@@ -31,7 +31,12 @@ data class Book(
     val sourceName: String = ""
 ) {
     val fraction: Float get() = if (characters <= 0) 0f else (progress.toFloat() / characters).coerceIn(0f, 1f)
-    val percent: Int get() = (fraction * 100).roundToInt()
+    val percent: Int
+        get() = when {
+            characters <= 0 || progress <= 0 -> 0
+            progress >= characters -> 100
+            else -> (fraction * 100).roundToInt().coerceIn(0, 99)
+        }
 }
 
 data class Preferences(
@@ -73,7 +78,19 @@ data class LibraryState(
 data class ImportProgress(val active: Boolean = false, val label: String = "", val done: Long = 0L, val total: Long = 0L)
 data class SearchHit(val bookId: String, val offset: Int, val context: String)
 data class ReaderPage(val offset: Int, val text: String, val chapter: ChapterInfo, val progress: Float)
-data class ChapterInfo(val title: String, val start: Int, val end: Int)
+data class ChapterInfo(val title: String, val start: Int, val end: Int) {
+    val safeStart: Int get() = start.coerceAtLeast(0)
+    val safeEnd: Int get() = end.coerceAtLeast(safeStart)
+    val length: Int get() = (safeEnd - safeStart).coerceAtLeast(0)
+
+    fun normalized(): ChapterInfo = copy(
+        title = title.trim(),
+        start = safeStart,
+        end = safeEnd
+    )
+
+    fun contains(offset: Int): Boolean = offset in safeStart..safeEnd
+}
 
 object BookSorting {
     fun sort(books: List<Book>, mode: SortMode): List<Book> = when (mode) {

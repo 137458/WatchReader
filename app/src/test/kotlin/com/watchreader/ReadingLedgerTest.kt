@@ -51,4 +51,32 @@ class ReadingLedgerTest {
         assertEquals(6L, ReadingLedger.minutesForDay(days, "2026-12-17"))
         assertEquals(0L, ReadingLedger.minutesForDay(days, "2026-12-18"))
     }
+
+    @Test fun recentSummaryAggregatesSevenDaysAndIgnoresOlderRecords() {
+        val days = listOf(
+            DailyReading("2026-12-17", 150),
+            DailyReading("2026-12-15", 90),
+            DailyReading("2026-12-11", 60),
+            DailyReading("2026-12-10", 600)
+        )
+
+        val summary = ReadingLedger.recentSummary(days, "2026-12-17", windowDays = 7)
+
+        assertEquals(2L, summary.todayMinutes)
+        assertEquals(5L, summary.weekMinutes)
+        assertEquals(3, summary.activeDays)
+        assertEquals(7, summary.dailyMinutes.size)
+        assertEquals("2026-12-11", summary.dailyMinutes.first().day)
+        assertEquals("2026-12-17", summary.dailyMinutes.last().day)
+        assertEquals(1L, summary.dailyMinutes.first().minutes)
+        assertEquals(2L, summary.dailyMinutes.last().minutes)
+    }
+
+    @Test fun recentSummaryHandlesMalformedDateGracefully() {
+        val summary = ReadingLedger.recentSummary(listOf(DailyReading("2026-12-17", 120)), "bad-date")
+        assertEquals(0L, summary.todayMinutes)
+        assertEquals(0L, summary.weekMinutes)
+        assertEquals(0, summary.activeDays)
+        assertEquals(0, summary.dailyMinutes.size)
+    }
 }

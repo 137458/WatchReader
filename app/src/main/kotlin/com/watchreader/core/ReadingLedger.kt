@@ -1,5 +1,16 @@
 package com.watchreader.core
 
+import java.time.LocalDate
+
+data class DayMinutes(val day: String, val minutes: Long)
+
+data class ReadingSummary(
+    val todayMinutes: Long = 0L,
+    val weekMinutes: Long = 0L,
+    val activeDays: Int = 0,
+    val dailyMinutes: List<DayMinutes> = emptyList()
+)
+
 object ReadingLedger {
     fun add(days: List<DailyReading>, day: String, seconds: Long): List<DailyReading> {
         if (seconds <= 0) return days.distinctBy { it.day }.sortedByDescending { it.day }.take(90)
@@ -13,4 +24,26 @@ object ReadingLedger {
 
     fun minutesForDay(days: List<DailyReading>, day: String): Long =
         (days.firstOrNull { it.day == day }?.seconds ?: 0L) / 60L
+
+    fun recentSummary(days: List<DailyReading>, today: String, windowDays: Int = 7): ReadingSummary {
+        val endDate = runCatching { LocalDate.parse(today) }.getOrNull() ?: return ReadingSummary()
+        val count = windowDays.coerceAtLeast(1)
+        val startDate = endDate.minusDays((count - 1).toLong())
+        val byDay = days.associate { it.day to it.seconds.coerceAtLeast(0L) }
+        var totalSeconds = 0L
+        var activeDays = 0
+        val daily = (0 until count).map { index ->
+            val day = startDate.plusDays(index.toLong()).toString()
+            val sec = byDay[day] ?: 0L
+            if (sec > 0L) activeDays++
+            totalSeconds = if (Long.MAX_VALUE - totalSeconds < sec) Long.MAX_VALUE else totalSeconds + sec
+            DayMinutes(day, sec / 60L)
+        }
+        return ReadingSummary(
+            todayMinutes = (byDay[today] ?: 0L) / 60L,
+            weekMinutes = totalSeconds / 60L,
+            activeDays = activeDays,
+            dailyMinutes = daily
+        )
+    }
 }

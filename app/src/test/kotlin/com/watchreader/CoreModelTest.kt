@@ -36,4 +36,78 @@ class CoreModelTest {
         assertEquals(listOf("2", "1", "3"), BookSorting.sort(books, SortMode.TITLE).map { it.id })
         assertEquals(listOf("1", "3", "2"), BookSorting.sort(books, SortMode.PROGRESS).map { it.id })
     }
+
+    @Test fun bookPercentDoesNotReportCompletedBeforeFullLength() {
+        val almostDone = Book("b1", "Almost", format = "TXT", bytes = 1000, characters = 1000, chapters = 1, progress = 999)
+        val completed = Book("b2", "Done", format = "TXT", bytes = 1000, characters = 1000, chapters = 1, progress = 1000)
+        val empty = Book("b3", "Empty", format = "TXT", bytes = 1, characters = 0, chapters = 1, progress = 10)
+        val negative = Book("b4", "Neg", format = "TXT", bytes = 100, characters = 100, chapters = 1, progress = -5)
+
+        assertEquals(99, almostDone.percent)
+        assertEquals(100, completed.percent)
+        assertEquals(0, empty.percent)
+        assertEquals(0f, empty.fraction)
+        assertEquals(0, negative.percent)
+        assertEquals(0f, negative.fraction)
+    }
+
+    @Test fun chapterInfoClampsNegativeOffsetsAndComputesLength() {
+        val normalized = ChapterInfo("  第一章  ", -10, 50).normalized()
+        assertEquals("第一章", normalized.title)
+        assertEquals(0, normalized.safeStart)
+        assertEquals(50, normalized.safeEnd)
+        assertEquals(50, normalized.length)
+        assertTrue(normalized.contains(0))
+        assertTrue(normalized.contains(50))
+        assertFalse(normalized.contains(51))
+
+        val reversed = ChapterInfo("末章", 80, 40).normalized()
+        assertEquals(80, reversed.safeStart)
+        assertEquals(80, reversed.safeEnd)
+        assertEquals(0, reversed.length)
+    }
+
+    @Test fun librarySearchMatchesTitleAuthorAndStreamsIncrementally() {
+        val bookA = Book("a", "海底两万里", author = "凡尔纳", format = "TXT", bytes = 100, characters = 200, chapters = 2, progress = 15)
+        val bookB = Book("b", "三体", author = "刘慈欣", format = "EPUB", bytes = 100, characters = 200, chapters = 2, progress = 0)
+        val snapshots = mutableListOf<List<SearchHit>>()
+
+        val hitsByAuthor = LibrarySearch.searchStream(
+            books = listOf(bookA, bookB),
+            query = "凡尔纳",
+            searchBody = { _, _ -> emptyList() },
+            onUpdate = { snapshots.add(it) }
+        )
+
+        assertEquals(1, hitsByAuthor.size)
+        assertEquals("a", hitsByAuthor.first().bookId)
+        assertEquals(15, hitsByAuthor.first().offset)
+        assertTrue(hitsByAuthor.first().context.contains("凡尔纳"))
+        assertEquals(1, snapshots.size)
+
+        snapshots.clear()
+        val hitsByTitleAndBody = LibrarySearch.searchStream(
+            books = listOf(bookA, bookB),
+            query = "三体",
+            searchBody = { book, _ -> if (book.id == "b") listOf(42 to "三体世界") else emptyList() },
+            onUpdate = { snapshots.add(it) }
+        )
+
+        assertEquals(2, hitsByTitleAndBody.size)
+        assertEquals(1, snapshots.size)
+        assertEquals(0, LibrarySearch.searchStream(listOf(bookA), "a", searchBody = { _, _ -> emptyList() }, onUpdate = {}).size)
+    }
+
+    @Test fun messageQueuePreservesImportantErrorsAndQueuesSubsequentMessages() {
+        val queue = MessageQueue()
+        assertNull(queue.currentText())
+
+        assertEquals("已导入 1 本", queue.enqueue("已导入 1 本", important = false))
+        assertEquals("读取失败", queue.enqueue("读取失败", important = true))
+        assertEquals("读取失败", queue.enqueue("普通提示", important = false))
+        assertEquals("读取失败", queue.enqueue("读取失败", important = true))
+
+        assertEquals("普通提示", queue.dismiss())
+        assertNull(queue.dismiss())
+    }
 }

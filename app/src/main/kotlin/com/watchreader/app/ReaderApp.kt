@@ -67,7 +67,6 @@ fun ReaderApp(
     focusCrown: MutableSharedFlow<Float>,
     gearThreshold: Int,
     onImport: () -> Unit,
-    onTransfer: () -> Unit,
     onBackup: () -> Unit,
     onRestore: () -> Unit
 ) {
@@ -77,6 +76,7 @@ fun ReaderApp(
     val stateLoaded by model.stateLoaded.collectAsState()
     val opened by model.opened.collectAsState()
     val search by model.search.collectAsState()
+    val searching by model.searching.collectAsState()
     val restore by model.restore.collectAsState()
     var page by rememberSaveable { mutableStateOf(ReaderPage.SHELF) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -142,7 +142,7 @@ fun ReaderApp(
         val view = LocalView.current
         DisposableEffect(page, state.preferences.keepScreenOn) {
             val window = (view.context as? android.app.Activity)?.window
-            val keep = state.preferences.keepScreenOn && page == ReaderPage.READER
+            val keep = state.preferences.keepScreenOn && (page == ReaderPage.READER || page == ReaderPage.RSVP)
             if (keep) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }
@@ -213,8 +213,8 @@ fun ReaderApp(
                                 rsvp = { readerTools = false; page = ReaderPage.RSVP }
                             )
                         } ?: Empty("正在打开…")
-                        ReaderPage.SEARCH -> Search(query, { query = it; model.search(it) }, search, state.books, state.preferences.haptics, pageCrown, vibration, requestOpenBook, pad)
-                        ReaderPage.SETTINGS -> Settings(state.preferences, model, state.preferences.haptics, pageCrown, vibration, pad, onBackup, onRestore)
+                        ReaderPage.SEARCH -> Search(query, { query = it; model.search(it) }, search, state.books, state.preferences.haptics, pageCrown, vibration, requestOpenBook, pad, searching = searching)
+                        ReaderPage.SETTINGS -> Settings(state.preferences, model, state.preferences.haptics, pageCrown, vibration, pad, onBackup, onRestore, days = state.days)
                         ReaderPage.CHAPTERS -> opened?.let { current -> ChapterScreen(current.copy(book = state.books.firstOrNull { b -> b.id == current.book.id } ?: current.book), requestedOffset.takeIf { it >= 0 } ?: current.book.progress, { offset -> requestedOffset = offset; page = ReaderPage.READER }, pageCrown, state.preferences.haptics, vibration, pad) }
                         ReaderPage.BOOKMARKS -> opened?.let { current ->
                             BookmarkScreen(
@@ -236,7 +236,9 @@ fun ReaderApp(
                                 pad = pad,
                                 onBack = handleBack,
                                 active = !overlayVisible,
-                                onRateChange = { nextRate -> model.updatePreferences { pref -> pref.copy(readingSpeed = nextRate) } }
+                                onRateChange = { nextRate -> model.updatePreferences { pref -> pref.copy(readingSpeed = nextRate) } },
+                                onPositionChange = { pos -> requestedOffset = pos; model.savePosition(it.book.id, pos) },
+                                onRecordReading = { seconds -> model.recordReading(seconds) }
                             )
                         }
                         ReaderPage.TRANSFER -> TransferScreen(

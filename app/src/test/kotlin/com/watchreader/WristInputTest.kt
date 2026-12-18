@@ -3,13 +3,16 @@ package com.watchreader
 import android.app.Application
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import com.watchreader.app.ReaderViewModel
 import com.watchreader.app.WristActivity
@@ -220,6 +223,62 @@ class WristInputTest {
         }
     }
 
+    @Test fun emptyShelfCenterKeyActivatesFocusedAction() {
+        dispatchBurst(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 20f, 6)
+        compose.onNodeWithText("表冠·设置").assertIsDisplayed()
+
+        compose.runOnIdle {
+            activity.get().dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
+            activity.get().dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
+        }
+        awaitDisplayed("保持亮屏")
+        compose.onNodeWithText("保持亮屏").assertIsDisplayed()
+    }
+
+    @Test fun populatedShelfExposesTransferAndSettingsNearTopWithoutScrollingToBottom() {
+        val imports = List(8) { index ->
+            val title = "置顶书目 ${index.toString().padStart(2, '0')}"
+            val source = "$title\n${"正文\n".repeat(16)}".toByteArray(Charsets.UTF_8)
+            model.importStream("$title.txt", ByteArrayInputStream(source))
+        }
+        compose.waitUntil(timeoutMillis = 15_000) { imports.all { it.isCompleted } }
+        compose.waitForIdle()
+        model.clearMessage()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("传书").assertIsDisplayed()
+        compose.onNodeWithText("设置").assertIsDisplayed().performClick()
+        awaitDisplayed("保持亮屏")
+    }
+
+    @Test fun settingsDisplaysWeeklyReadingSummaryCard() {
+        compose.onNodeWithText("设置").performClick()
+        scrollUntilDisplayed(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 2f, "近 7 日阅读")
+        compose.onNodeWithText("近 7 日阅读").assertIsDisplayed()
+    }
+
+    @Test fun searchShowsLoadingInsteadOfEmptyStateDuringDebounceAndMatchesTitle() {
+        val source = "星海航路\n这是一段宇宙航行正文内容。".toByteArray(Charsets.UTF_8)
+        val importJob = model.importStream("星海航路.txt", ByteArrayInputStream(source))
+        compose.waitUntil(timeoutMillis = 10_000) { importJob.isCompleted }
+        compose.waitForIdle()
+        model.clearMessage()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("搜索").performClick()
+        compose.onNodeWithText("书名、作者或关键词…").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextInput("宇宙航行")
+        compose.waitForIdle()
+        compose.onNodeWithText("没有匹配内容").assertDoesNotExist()
+
+        compose.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            model.search.value.isNotEmpty()
+        }
+        compose.waitForIdle()
+        awaitDisplayed("星海航路")
+    }
+
     private fun selectRestoreWithEvents(source: Int, axis: Int, value: Float) {
         compose.onNodeWithText("恢复").assertIsNotDisplayed()
 
@@ -262,6 +321,7 @@ class WristInputTest {
 
     private fun awaitDisplayed(text: String) {
         compose.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
             try {
                 compose.onNodeWithText(text).assertIsDisplayed()
                 true

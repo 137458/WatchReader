@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,10 +24,15 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,15 +60,18 @@ import androidx.wear.compose.material3.Slider as WearSlider
 import androidx.wear.compose.material3.SwitchButton as WearSwitchButton
 import androidx.wear.compose.material3.Text
 import com.watchreader.core.Book
+import com.watchreader.core.DailyReading
 import com.watchreader.core.DisplayMode
 import com.watchreader.core.FontMode
 import com.watchreader.core.Preferences
+import com.watchreader.core.ReadingLedger
 import com.watchreader.core.SearchHit
 import com.watchreader.core.SortMode
 import com.watchreader.core.TapMode
 import com.watchreader.device.GearVibration
 import com.watchreader.ui.CrownScalingList
 import com.watchreader.ui.rememberRoundMetrics
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -76,7 +86,8 @@ internal fun Search(
     crown: MutableSharedFlow<Float>,
     vibration: GearVibration,
     open: (Book, Int?) -> Unit,
-    pad: PaddingValues
+    pad: PaddingValues,
+    searching: Boolean = false
 ) {
     val metrics = rememberRoundMetrics()
     val listHorizontal = metrics.listHorizontalDp.dp
@@ -122,7 +133,7 @@ internal fun Search(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) {
                         Text(
-                            "书名或关键词…",
+                            "书名、作者或关键词…",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = WearMaterialTheme.typography.bodySmall,
                             maxLines = 1,
@@ -141,7 +152,7 @@ internal fun Search(
                 if (query.isNotEmpty()) {
                     Box(
                         Modifier
-                            .size(24.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(CircleShape)
                             .clickable(role = Role.Button, onClickLabel = "清空搜索") { setQuery("") }
                             .semantics { contentDescription = "清空搜索" },
@@ -172,7 +183,7 @@ internal fun Search(
             ),
             autoCentering = AutoCenteringParams(itemIndex = 0)
         ) {
-            if (cleanQuery.isEmpty()) {
+            if (cleanQuery.length < 2) {
                 item(key = "search-prompt") {
                     Column(
                         Modifier
@@ -184,7 +195,7 @@ internal fun Search(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            "输入书名或正文关键词",
+                            "输入书名、作者或正文关键词",
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onSurface,
                             style = WearMaterialTheme.typography.bodyMedium
@@ -194,6 +205,27 @@ internal fun Search(
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = WearMaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            } else if (searching && hits.isEmpty()) {
+                item(key = "search-loading") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "正在搜索…",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = WearMaterialTheme.typography.bodyMedium
                         )
                     }
                 }
@@ -210,7 +242,7 @@ internal fun Search(
             } else {
                 item(key = "search-count") {
                     Text(
-                        "共 ${hits.size} 处匹配",
+                        if (searching) "已找到 ${hits.size} 处匹配（搜索中…）" else "共 ${hits.size} 处匹配",
                         modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -231,7 +263,7 @@ internal fun Search(
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
-                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -282,10 +314,20 @@ internal fun Settings(
     vibration: GearVibration,
     pad: PaddingValues,
     backup: () -> Unit,
-    restore: () -> Unit
+    restore: () -> Unit,
+    days: List<DailyReading> = emptyList()
 ) {
     val metrics = rememberRoundMetrics()
     val listHorizontal = metrics.listHorizontalDp.dp
+    val currentDay = rememberCurrentDay()
+    val weeklySummary = remember(days, currentDay) { ReadingLedger.recentSummary(days, currentDay, 7) }
+    var draftTextSize by remember(prefs.textSize) { mutableIntStateOf(prefs.textSize) }
+    LaunchedEffect(draftTextSize) {
+        if (draftTextSize != prefs.textSize) {
+            delay(220)
+            model.updatePreferences { current -> current.copy(textSize = draftTextSize) }
+        }
+    }
     val previewFamily = when (prefs.font) {
         FontMode.SERIF -> FontFamily.Serif
         FontMode.MONO -> FontFamily.Monospace
@@ -350,15 +392,13 @@ internal fun Settings(
             }
             item(key = "pref-size-label") {
                 ListSubHeader {
-                    Text("字号 ${prefs.textSize}sp", fontWeight = FontWeight.SemiBold)
+                    Text("字号 ${draftTextSize}sp", fontWeight = FontWeight.SemiBold)
                 }
             }
             item(key = "pref-size-slider") {
                 WearSlider(
-                    value = prefs.textSize.toFloat(),
-                    onValueChange = { value ->
-                        model.updatePreferences { current -> current.copy(textSize = value.roundToInt()) }
-                    },
+                    value = draftTextSize.toFloat(),
+                    onValueChange = { value -> draftTextSize = value.roundToInt() },
                     valueRange = 12f..26f,
                     steps = 13,
                     modifier = Modifier.fillMaxWidth()
@@ -366,14 +406,14 @@ internal fun Settings(
             }
             item(key = "pref-typography-preview") {
                 Text(
-                    "山高月小，水落石出。当前预览 ${prefs.textSize}sp · ${prefs.lineSpacing}x",
+                    "山高月小，水落石出。当前预览 ${draftTextSize}sp · ${prefs.lineSpacing}x",
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
-                    fontSize = prefs.textSize.sp,
-                    lineHeight = (prefs.textSize * prefs.lineSpacing).sp,
+                    fontSize = draftTextSize.sp,
+                    lineHeight = (draftTextSize * prefs.lineSpacing).sp,
                     fontFamily = previewFamily,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
@@ -436,6 +476,14 @@ internal fun Settings(
                 ),
                 onSelected = { mode -> model.updatePreferences { it.copy(font = mode) } }
             )
+            item(key = "pref-weekly-summary") {
+                WeeklyReadingCard(
+                    todayMinutes = weeklySummary.todayMinutes,
+                    weekMinutes = weeklySummary.weekMinutes,
+                    activeDays = weeklySummary.activeDays,
+                    dailyMinutes = weeklySummary.dailyMinutes.map { it.minutes }
+                )
+            }
             item(key = "pref-backup-actions") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     WearFilledTonalButton(backup, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("备份") }
@@ -466,6 +514,71 @@ private fun <T> ScalingLazyListScope.settingChoiceSection(
             onSelect = { onSelected(value) },
             modifier = Modifier.fillMaxWidth(),
             label = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        )
+    }
+}
+
+@Composable
+private fun WeeklyReadingCard(
+    todayMinutes: Long,
+    weekMinutes: Long,
+    activeDays: Int,
+    dailyMinutes: List<Long>
+) {
+    val maxMinutes = (dailyMinutes.maxOrNull() ?: 0L).coerceAtLeast(1L)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "近 7 日阅读",
+                style = WearMaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                "本周 $weekMinutes 分",
+                style = WearMaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(22.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            val bars = if (dailyMinutes.isEmpty()) List(7) { 0L } else dailyMinutes
+            bars.forEach { minutes ->
+                val ratio = if (minutes <= 0L) 0.16f else (minutes.toFloat() / maxMinutes).coerceIn(0.22f, 1f)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height((20f * ratio).dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(
+                            if (minutes > 0L) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceContainerHighest
+                        )
+                )
+            }
+        }
+        Text(
+            "今日 $todayMinutes 分 · 活跃 $activeDays/7 天",
+            style = WearMaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

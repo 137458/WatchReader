@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,18 +29,27 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -68,13 +78,45 @@ import com.watchreader.core.SortMode
 import com.watchreader.device.CrownEventCollector
 import com.watchreader.device.CrownFocusStepper
 import com.watchreader.device.GearVibration
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.watchreader.ui.CrownScalingList
 import com.watchreader.ui.WatchMotion
 import com.watchreader.ui.rememberRoundMetrics
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
 
 private val EMPTY_FOCUS_LABELS = listOf("导入", "搜索", "传书", "设置", "备份", "恢复")
+
+@Composable
+internal fun rememberCurrentDay(): String {
+    var currentDay by remember { mutableStateOf(LocalDate.now().toString()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val today = LocalDate.now().toString()
+                if (today != currentDay) currentDay = today
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = LocalDateTime.now()
+            val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay()
+            val waitMillis = ChronoUnit.MILLIS.between(now, nextMidnight).coerceAtLeast(1_000L)
+            delay(waitMillis)
+            currentDay = LocalDate.now().toString()
+        }
+    }
+    return currentDay
+}
 
 @Composable
 internal fun Shelf(
@@ -99,15 +141,29 @@ internal fun Shelf(
 ) {
     var emptyShelfFocus by rememberSaveable { mutableIntStateOf(0) }
     val focusStepper = remember(books.isEmpty()) { CrownFocusStepper() }
+    val emptyFocusRequester = remember { FocusRequester() }
     val metrics = rememberRoundMetrics()
     val horizontalPad = metrics.listHorizontalDp.dp
-    val todayMinutes = remember(days) { ReadingLedger.minutesForDay(days, LocalDate.now().toString()) }
+    val currentDay = rememberCurrentDay()
+    val todayMinutes = remember(days, currentDay) { ReadingLedger.minutesForDay(days, currentDay) }
     val orderedBooks = remember(books, sortMode) { BookSorting.sort(books, sortMode) }
+
+    val triggerFocusedEmptyAction: () -> Unit = {
+        when (emptyShelfFocus) {
+            0 -> import()
+            1 -> search()
+            2 -> transfer()
+            3 -> settings()
+            4 -> backup()
+            5 -> restore()
+        }
+    }
 
     LaunchedEffect(books.isEmpty()) {
         if (books.isEmpty()) {
             emptyShelfFocus = 0
             state.scrollToItem(1)
+            runCatching { emptyFocusRequester.requestFocus() }
         }
     }
 
@@ -127,7 +183,21 @@ internal fun Shelf(
         crown = crown,
         hapticsEnabled = hapticsEnabled,
         vibration = vibration,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .focusRequester(emptyFocusRequester)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (!books.isEmpty()) return@onPreviewKeyEvent false
+                val isConfirmKey = event.key == Key.DirectionCenter ||
+                    event.key == Key.Enter ||
+                    event.key == Key.NumPadEnter
+                if (!isConfirmKey) return@onPreviewKeyEvent false
+                if (event.type == KeyEventType.KeyUp) {
+                    triggerFocusedEmptyAction()
+                }
+                true
+            },
         showEdgeFade = true,
         contentPadding = PaddingValues(
             start = horizontalPad,
@@ -170,7 +240,7 @@ internal fun Shelf(
                             "表冠·${EMPTY_FOCUS_LABELS[emptyShelfFocus]}",
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
                                 .padding(horizontal = 7.dp, vertical = 2.dp),
                             style = WearMaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -263,14 +333,6 @@ internal fun Shelf(
                 }
             }
         } else {
-            items(orderedBooks.size, key = { orderedBooks[it].id }) { index ->
-                BookCard(
-                    book = orderedBooks[index],
-                    isLatest = index == 0 && sortMode == SortMode.RECENT,
-                    open = open,
-                    delete = delete
-                )
-            }
             item(key = "actions-secondary-populated") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ShelfActionPill(
@@ -290,6 +352,14 @@ internal fun Shelf(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+            items(orderedBooks.size, key = { orderedBooks[it].id }) { index ->
+                BookCard(
+                    book = orderedBooks[index],
+                    isLatest = index == 0 && sortMode == SortMode.RECENT,
+                    open = open,
+                    delete = delete
+                )
             }
         }
 
@@ -416,7 +486,7 @@ private fun BookCard(
                 containerColor = if (isLatest) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = MaterialTheme.colorScheme.onSurface
             ),
-            border = if (isLatest) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)) else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            border = if (isLatest) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {

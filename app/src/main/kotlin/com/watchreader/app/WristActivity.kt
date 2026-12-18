@@ -49,7 +49,6 @@ class WristActivity : ComponentActivity() {
             ReaderApp(
                 model, crown, focusCrown, gearThreshold,
                 onImport = { picker.launch(arrayOf("text/*", "application/epub+zip", "application/xhtml+xml", "application/x-fictionbook+xml", "application/x-mobipocket-ebook")) },
-                onTransfer = {},
                 onBackup = { backupSaver.launch("watchreader-backup.zip") },
                 onRestore = { restorePicker.launch(arrayOf("application/zip")) }
             )

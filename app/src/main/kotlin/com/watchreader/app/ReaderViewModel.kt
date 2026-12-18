@@ -8,7 +8,9 @@ import androidx.lifecycle.viewModelScope
 import com.watchreader.core.Book
 import com.watchreader.core.Bookmark
 import com.watchreader.core.ImportProgress
+import com.watchreader.core.LibrarySearch
 import com.watchreader.core.LibraryState
+import com.watchreader.core.MessageQueue
 import com.watchreader.core.Preferences
 import com.watchreader.core.ReadingLedger
 import com.watchreader.core.SearchHit
@@ -52,6 +54,8 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     private var searchJob: Job? = null
     private var searchGeneration = 0
     private val resolver = application.contentResolver
+    private val messageLock = Any()
+    private val messageQueue = MessageQueue()
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
     private val _stateLoaded = MutableStateFlow(false)
@@ -60,7 +64,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         .onEach { _stateLoaded.value = true }
         .catch {
             _stateLoaded.value = true
-            _message.value = "书架状态无法读取，原有数据未被覆盖"
+            showMessage("书架状态无法读取，原有数据未被覆盖", important = true)
             emit(LibraryState())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryState())
@@ -70,6 +74,8 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     val opened: StateFlow<OpenBook?> = _opened.asStateFlow()
     private val _search = MutableStateFlow<List<SearchHit>>(emptyList())
     val search: StateFlow<List<SearchHit>> = _search.asStateFlow()
+    private val _searching = MutableStateFlow(false)
+    val searching: StateFlow<Boolean> = _searching.asStateFlow()
     private val _restore = MutableStateFlow<BackupPreview?>(null)
     val restore: StateFlow<BackupPreview?> = _restore.asStateFlow()
 
@@ -80,7 +86,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                _message.value = error.message ?: "启动恢复失败"
+                showMessage(error.message ?: "启动恢复失败", important = true)
             }
         }
     }
@@ -102,11 +108,11 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
                     storage.import(name, input) { done -> _progress.value = _progress.value.copy(done = done) }
                 } ?: error("无法打开文件")
             }
-            _message.value = "已加入《${book.title}》"
+            showMessage("已加入《${book.title}》")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            _message.value = error.message ?: "导入失败"
+            showMessage(error.message ?: "导入失败", important = true)
         } finally {
             _progress.value = ImportProgress()
         }
@@ -122,11 +128,11 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
             val book = recovery.runAfterRecovery {
                 storage.import(name, input) { done -> _progress.value = _progress.value.copy(done = done) }
             }
-            _message.value = "已加入《${book.title}》"
+            showMessage("已加入《${book.title}》")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            _message.value = error.message ?: "导入失败"
+            showMessage(error.message ?: "导入失败", important = true)
         } finally {
             _progress.value = ImportProgress()
         }
@@ -139,8 +145,18 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun transferStaging(): File = File(getApplication<Application>().filesDir, "library/.pending")
-    fun showMessage(value: String) { _message.value = value }
-    fun clearMessage() { _message.value = null }
+
+    fun showMessage(value: String, important: Boolean = false) {
+        synchronized(messageLock) {
+            _message.value = messageQueue.enqueue(value, important)
+        }
+    }
+
+    fun clearMessage() {
+        synchronized(messageLock) {
+            _message.value = messageQueue.dismiss()
+        }
+    }
 
     fun previewRestoreUri(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
         try {
@@ -150,7 +166,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            _message.value = error.message ?: "备份无效"
+            showMessage(error.message ?: "备份无效", important = true)
         }
     }
     fun cancelRestore() { _restore.value?.let(backups::discard); _restore.value = null }
@@ -158,12 +174,12 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         val preview = _restore.value ?: return@launch
         try {
             val count = restore(preview, keepSettings)
-            _message.value = "已恢复 $count 本书"
+            showMessage("已恢复 $count 本书")
             _restore.value = null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            _message.value = error.message ?: "恢复失败"
+            showMessage(error.message ?: "恢复失败", important = true)
         }
     }
 
@@ -176,7 +192,7 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            _message.value = error.message ?: "无法打开书籍"
+            showMessage(error.message ?: "无法打开书籍", important = true)
         }
     }
 
@@ -213,23 +229,37 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         val request = ++searchGeneration
         _search.value = emptyList()
         val normalized = query.trim()
-        if (normalized.length < 2) return
+        if (normalized.length < 2) {
+            _searching.value = false
+            return
+        }
+        _searching.value = true
         searchJob = viewModelScope.launch(Dispatchers.IO) {
-            delay(160)
-            val coroutineJob = currentCoroutineContext()[Job]
-            val results = recovery.runAfterRecovery {
-                buildList {
-                    state.value.books.forEach { book ->
-                        coroutineJob?.ensureActive()
-                        storage.open(book).use { document ->
-                            document.search(normalized, 25) { coroutineJob?.isActive == false }
-                                .forEach { add(SearchHit(book.id, it.first, it.second)) }
+            try {
+                delay(160)
+                val coroutineJob = currentCoroutineContext()[Job]
+                val results = recovery.runAfterRecovery {
+                    LibrarySearch.searchStream(
+                        books = state.value.books,
+                        query = normalized,
+                        isCancelled = { coroutineJob?.isActive == false },
+                        searchBody = { book, keyword ->
+                            storage.open(book).use { document ->
+                                document.search(keyword, 25) { coroutineJob?.isActive == false }
+                            }
+                        },
+                        onUpdate = { partial ->
+                            if (request == searchGeneration && coroutineJob?.isActive != false) {
+                                _search.value = partial
+                            }
                         }
-                    }
+                    )
                 }
+                currentCoroutineContext().ensureActive()
+                if (request == searchGeneration) _search.value = results
+            } finally {
+                if (request == searchGeneration) _searching.value = false
             }
-            currentCoroutineContext().ensureActive()
-            if (request == searchGeneration) _search.value = results
         }
     }
 
