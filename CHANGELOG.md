@@ -3,6 +3,11 @@
 ## [Unreleased]
 
 ### Added
+- Add deep FB2 and Markdown parsing with XML/BOM charset detection, footnote/binary filtering, ATX heading chapter extraction (skipping fenced code blocks), inline markdown cleanup with aligned UTF-16 offsets, and explicit chapter propagation in `BookStorage.import`.
+- Add `AutoScrollEngine` and `SeekPlanner` in `reading/`, wiring frame-driven auto-scroll (touch/crown/tap-to-pause and `ON_PAUSE`/`ON_STOP` shutdown), confirmation-gated `ReaderSeekOverlay`, immersive low-brightness footer hint with scroll avoidance, and lightweight time/battery reading status bar into `ReaderScreen`.
+- Add pure-black deep-red `NIGHT_RED` WCAG-compliant theme (`NightRed`), unified `ReaderFontResolver` with ADR-010 zero-bundle CJK system serif resolution, body text alignment (`START`/`JUSTIFY`), letter-spacing tuning, `enhancedClean` paragraph indentation with bidirectional projection mapping, and daily reading goal tracking (`15/30/60` min) with weekly summary progress.
+- Upgrade `HttpTransferServer` into a bidirectional token-authenticated LAN management console (`/api/books`, `/api/books/download`, `/api/books/delete`) with zero-double-copy staged file ingestion (`importStagedFile`), shelf listing, source export, double-confirmed remote delete, and cancellation/temp cleanup.
+- Add shelf book pinning, finished-state badges/auto-completion at document end, shelf status filters (`ALL`/`UNFINISHED`/`FINISHED`), single-book scoped search with `SearchProgress` and 200-hit capping, and automatic first-line clean bookmark snippet extraction with optional notes.
 - Support EPUB 3 `nav` and EPUB 2 `toc.ncx` chapter extraction with exact UTF-16 anchor mapping, full URL percent-decoding, declared charset detection, and block-level newline preservation; fall back to regex chapter detection when TOC is missing.
 - Stream PalmDOC/MOBI records via `RandomAccessFile` to avoid 64 MiB heap spikes, parse PalmDB/MOBI/EXTH title, author, and encoding metadata, and replace naive tag stripping with HTML entity decoding and paragraph breaks.
 - Split oversized untitled sections at paragraph boundaries, add bounded 4096-char LRU block caching with handle reuse in `TextDocument`, and add CJK-aware hybrid tokenization, cross-64KB window continuation, position write-back, reading-time tracking, and `FLAG_KEEP_SCREEN_ON` in RSVP.
@@ -10,6 +15,9 @@
 - Add `searching` state and title/author matching to cross-book search, debounced slider persistence and a 7-day reading summary card in Settings, top-level quick actions and midnight day-refresh on the Shelf, and `KEYCODE_DPAD_CENTER`/`KEYCODE_ENTER` activation for discrete crown focus buttons.
 
 ### Improved
+- Split oversized modules (`FormatParser`, `BackupManager`, `SearchSettingsScreen`, `ShelfScreen`, `ReaderScreen`, `HttpTransferServer`) into focused files; stream HTML/XHTML files in chunks and decode PalmDOC/MOBI records incrementally with extended East Asian/Cyrillic codepages (`936`/`54936`, `950`, `932`, `949`, `1200`, `1201`, `1251`) and chapter/pagebreak extraction.
+- Smooth `ReaderWindow` cross-window edge shifting (`planWindowShift`), switch `ReaderViewModel.state` to `SharingStarted.Eagerly`, and guard `savePosition`/`addBookmark` against concurrent deletion races and remote deletes.
+- Refine `ShelfScreen` empty-state format list (all 8 supported formats), narrow/wide round-watch card alignment, and `SwipeToReveal` + long-press pin/finish/delete controls.
 - Split `Reader` into focused composables, enforce 100% completion when scrolling to the document end, and persist progress/active reading seconds on `ON_PAUSE`/`ON_STOP` lifecycle transitions.
 - Restrict `SwipeBack` horizontal drag interception to a left-edge zone so `WearSlider` and `SwipeToReveal` gestures are never stolen; unify card/overlay borders onto theme color roles and enforce 48dp minimum touch targets with semantic roles.
 - Deepen round-watch UI/UX adaptation: introduce `RoundLayout.listHorizontalDp` and `arcEdgeHorizontalDp` so scrollable lists and curved-edge bars fit the watch equator and chord geometry without wasting center width.
@@ -25,6 +33,7 @@
 - Bridge Material 3 roles into Wear Compose, use compact theme/font choices, and expose custom controls and blocking overlays with accessibility semantics.
 
 ### Fixed
+- Fix `BackupManager` `UsableSpace` lint warnings using NIO `Files.getFileStore`, `TransferScreen` `UseKtx` bitmap warning, `LinearmotorHapticOutput` `PrivateApi` annotation with ADR-026 rationale, and `AndroidManifest.xml` `WearRecents`/`UnusedResources`/`DataExtractionRules` lint warnings (via `backup_rules.xml` and `data_extraction_rules.xml`).
 - Fix `HttpTransferServer` `ByteArrayOutputStream.toString(Charset)` API 33 call, `WatchScaffold` unused scaffold padding parameter, and `AndroidManifest.xml` watch feature lint error; move `server.start` and ZXing QR encoding off the main thread.
 
 ## 3.0.0 - 2026-12-15

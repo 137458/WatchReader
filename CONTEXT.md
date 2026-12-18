@@ -11,7 +11,7 @@ Supported import formats and build commands are in [README.md](README.md). Devic
 - Kotlin, Jetpack Compose, DataStore, and app-private storage.
 - Source files, normalized UTF-8 reading text, and indexes are stored separately. Reader positions, search results, and bookmarks use UTF-16 character offsets.
 - Imports and restores are staged and validated before publishing. Backups are ZIP archives; LAN transfer runs only while its screen is foregrounded.
-- Main source packages: `app` (screens and lifecycle), `core` (models and state), `device` (crown, haptics, round layout), `library` (storage and backup), `reading` (reader windows and RSVP), `text` (parsing and indexing), `transfer` (HTTP upload and QR), and `ui` (themes and shared Compose components).
+- Main source packages: `app` (screens, font resolver, overlays, and lifecycle), `core` (models, state codec, search, and reading ledger), `device` (crown, haptics, round layout), `library` (storage, atomic staged imports, and ZIP backup), `reading` (projection, reader windows, auto-scroll, seek planner, and RSVP), `text` (streaming format parsers and block-cached document index), `transfer` (foreground bidirectional HTTP transfer and QR), and `ui` (light/dark/night-red themes and shared Compose components).
 
 ## Watch Interaction
 
@@ -19,7 +19,8 @@ Supported import formats and build commands are in [README.md](README.md). Devic
 - Scroll haptics count pixels actually consumed by the reader or list. The threshold comes from `crown_vibrator_instance` and defaults to 24px. RSVP rate changes use the strong damper in `reading/Rsvp.kt`.
 - Discrete focus-wheel navigation is limited to the empty bookshelf and transfer screen.
 - ColorOS linearmotor effect 302 is optional; other devices use the Android vibrator fallback. Round-screen insets are calculated from the current window dimensions by `RoundLayout`.
-- The app nests Material 3 and Wear Compose Material 3 themes. Prefer those theme tokens and components over custom UI.
+- The app nests Material 3 and Wear Compose Material 3 themes across light, dark, and pure-black deep-red night-vision palettes (`DisplayMode.NIGHT_RED`). Prefer those theme tokens and components over custom UI.
+- Reader auto-scroll halts on touch, crown input, tap, overlay open, or `ON_PAUSE`/`ON_STOP` lifecycle transitions; full-book seek overlays require explicit confirmation before jumping.
 
 ## Decisions and Verification
 
