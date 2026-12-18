@@ -3,21 +3,16 @@
 ## [Unreleased]
 
 ### Fixed
-- Reject corrupted shelf preferences, invalid book metadata, unsafe or duplicate book IDs, and excessive history instead of silently normalizing them; keep deleted books from being selected by delayed progress writes.
-- Preserve book files when shelf updates fail, remove uncommitted import directories, and serialize URI imports while collecting all supported share-intent URIs.
-- Merge restored books and backup settings/statistics into the latest library state so writes committed while an archive is staged are not overwritten.
-- Restore the saved in-reading selection only after the library has loaded and validated the requested book.
-- Bound PalmDOC declared expansion and back-reference output; apply normalized crown deltas without extra scroll amplification.
-- Tie transfer listening to the foreground lifecycle, bound concurrent clients, and reject incomplete HTTP headers; apply updated haptics settings to active RSVP input.
-- Keep queued crown events ordered under UI backpressure, match OPPO Settings linearmotor effect 302 with replace-pending scheduling, and pin the Settings title while its list scrolls.
+- Validate persisted and restored library state before publishing it; preserve book files on failed updates and merge restores with the latest state.
+- Serialize imports, remove abandoned staging data, collect shared file URIs, and avoid restoring a saved selection before its book is validated.
+- Bound PalmDOC output and normalize crown input; preserve event order and match OPPO effect 302 replace-pending scheduling.
+- Keep LAN listening foreground-only, cap request concurrency, reject incomplete headers, and apply haptic-setting changes to active RSVP input.
 
 ### Improved
-- Reworked the bookshelf, search, settings, chapter, bookmark, RSVP, and transfer screens around round-watch safe areas and Wear Compose controls; routed crown input through scaling lists and added swipe-back navigation.
-- Made search results open at the matched text offset, kept reader controls collapsed until requested, and preserved the transfer address while upload progress changes.
-- Prioritized books on populated shelves, aligned reader controls to the round safe area, and added scannable transfer QR codes and contextual chapter/bookmark navigation.
-- Apply full Material 3 color roles through the Wear theme bridge and use compact single-choice controls for theme and font settings.
-- Keep the search field visible while scrolling results, show RSVP position and crown-rate guidance with a direct return action, and expose blocking overlays as titled accessibility panes.
-- Restore discrete focus-crown navigation on the transfer screen and declare semantic roles for custom reading tap controls.
+- Refined bookshelf, search, settings, chapter, bookmark, RSVP, and transfer screens for round safe areas; route list input through scaling lists and support swipe-back navigation.
+- Open search hits at their matching text, keep reader controls on demand, pin the search field, and preserve the transfer address during uploads.
+- Improve shelf ordering, chapter/bookmark context, transfer QR codes, RSVP position feedback, and crown focus on empty or non-scrolling screens.
+- Bridge Material 3 roles into Wear Compose, use compact theme/font choices, and expose custom controls and blocking overlays with accessibility semantics.
 
 ## 3.0.0 - 2026-12-15
 

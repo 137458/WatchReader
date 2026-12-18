@@ -1,33 +1,28 @@
 # WatchReader Context
 
-## Product and Runtime
+## Product
 
-WatchReader is a local-first TXT / EPUB reader for round Android watches. Its primary target is the mainland China edition of OPPO Watch X2, which runs a non-Wear-OS ColorOS Watch system. Wear Compose is used only as a UI component library; runtime behavior must not depend on Wear OS services or APIs. ColorOS linearmotor haptics are an optional device adapter with a standard Android vibrator fallback.
+WatchReader is a local-first reader for round Android watches. The primary target is the mainland China OPPO Watch X2, which runs ColorOS Watch rather than Wear OS. Wear Compose is used as a UI library; the app must not depend on Wear OS services. Built-in TTS is out of scope.
 
-Built-in speech is permanently out of scope. Supported import formats and device-specific behavior are summarized in [README.md](README.md) and [docs/DEVICE.md](docs/DEVICE.md).
+Supported import formats and build commands are in [README.md](README.md). Device-specific behavior and the limits of hardware verification are in [docs/DEVICE.md](docs/DEVICE.md).
 
 ## Architecture
 
 - Kotlin, Jetpack Compose, DataStore, and app-private storage.
-- Imported originals are kept separately from bounded UTF-8 reading text and indexes. Reader, bookmarks, search, progress, and RSVP share UTF-16 text offsets.
-- Imports and restores are staged and validated before publishing. Backups are ZIP archives; LAN transfer is foreground-only.
-- Full decision history is in [docs/adr/](docs/adr/README.md). ADR-024 defines the rebuild; ADR-026 defines crown haptic output.
+- Source files, normalized UTF-8 reading text, and indexes are stored separately. Reader positions, search results, and bookmarks use UTF-16 character offsets.
+- Imports and restores are staged and validated before publishing. Backups are ZIP archives; LAN transfer runs only while its screen is foregrounded.
+- Main source packages: `app` (screens and lifecycle), `core` (models and state), `device` (crown, haptics, round layout), `library` (storage and backup), `reading` (reader windows and RSVP), `text` (parsing and indexing), `transfer` (HTTP upload and QR), and `ui` (themes and shared Compose components).
 
 ## Watch Interaction
 
-- Normalize rotary encoder and pointer-style crown input in `WristActivity`; use the system vertical scroll factor, 0.5 scroll damping, and a one-pixel minimum.
-- Continuous lists and the reader account haptic distance only from pixels actually consumed. The threshold comes from `crown_vibrator_instance`, defaulting to 24px.
-- The empty bookshelf and transfer screen retain their discrete focus-wheel behavior from ADR-020. RSVP rate control retains ADR-007 damping.
-- Crown ticks use the ColorOS `linearmotor` waveform when available, matching Settings effect 302 at strength 2 with replace-pending scheduling. Other Android devices use the standard vibrator fallback. Both continuous scrolling and discrete focus share the output adapter.
-- Round-screen layouts use the measured safe insets in `RoundLayout`. UI styling uses Material 3 theme tokens and Wear Compose controls where suitable.
+- `WristActivity` intercepts crown input; `CrownInput` normalizes rotary and pointer-style axes, applies the system scroll factor at 0.5x, and enforces a one-pixel minimum.
+- Scroll haptics count pixels actually consumed by the reader or list. The threshold comes from `crown_vibrator_instance` and defaults to 24px. RSVP rate changes use the strong damper in `reading/Rsvp.kt`.
+- Discrete focus-wheel navigation is limited to the empty bookshelf and transfer screen.
+- ColorOS linearmotor effect 302 is optional; other devices use the Android vibrator fallback. Round-screen insets are calculated from the current window dimensions by `RoundLayout`.
+- The app nests Material 3 and Wear Compose Material 3 themes. Prefer those theme tokens and components over custom UI.
 
-## Build and Verification
+## Decisions and Verification
 
-Use the repository Gradle wrapper:
+The current rebuild baseline is [ADR-024](docs/adr/ADR-024-round-reader.md); [ADR-026](docs/adr/ADR-026-oppo-linearmotor-haptics.md) records crown haptics, and [ADR-025](docs/adr/ADR-025-wear-semantic-haptics.md) is superseded. Older ADRs are historical unless a current decision explicitly retains a constraint.
 
-```powershell
-.\gradlew.bat testDebugUnitTest
-.\gradlew.bat assembleRelease
-```
-
-Install only `app/build/outputs/apk/release/app-release.apk` on a watch. Host tests, APK verification, and physical device checks are distinct; see [docs/VERIFICATION.md](docs/VERIFICATION.md).
+Build commands are in [README.md](README.md). Use only `app/build/outputs/apk/release/app-release.apk` for watch installation; host tests, package checks, and physical-device checks are separate.

@@ -1,6 +1,6 @@
 # ADR-026 · ColorOS 线性马达表冠触觉
 
-2026-12-17 · 采用。取代 ADR-025 的 Compose 语义触觉输出；保留实际消费像素门限和独立焦点步进。
+2026-12-17 · 采用。当前实现位于 `app/src/main/kotlin/com/watchreader/device/LinearmotorHapticOutput.kt`，取代 ADR-025 的 Compose 语义触觉输出；保留实际消费像素门限和独立焦点步进。
 
 ## 证据
 
@@ -21,4 +21,4 @@
 ## 验证边界
 
 - Robolectric 锁定 302 / strength 2 / non-loop 参数及 remove-before 合并行为。
-- APK 静态反编译确认系统调用链；Release 包已在 OWW251 启动，设备 `dumpsys vibrator` 观察到 `opPkg=com.watchreader`、`LinearmotorVibrator`、effect 302 / strength 2 / non-loop 记录。该设备记录不能测量马达的主观或物理强度，详情见 `docs/DEVICE.md`。
+- APK 静态分析确认系统调用链。2026-12-17 的 Release 包在 OWW251 启动后，设备 `dumpsys vibrator` 记录了 `opPkg=com.watchreader`、`LinearmotorVibrator`、effect 302 / strength 2 / non-loop。该记录不能测量马达的物理强度或主观手感；安装包与其余设备检查见 `docs/DEVICE.md`。
