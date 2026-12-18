@@ -38,4 +38,57 @@ class RsvpTest {
         assertEquals(0, reenabled.rateDelta)
         assertEquals(1, reenabled.vibrationPixels)
     }
+
+    @Test fun chineseParagraphSplitsIntoReadablePhraseTokens() {
+        val text = "春天的微风吹过平静的湖面，远处的山峦渐渐清晰。"
+        val tokens = Rsvp.tokenize(text, base = 100)
+
+        assertTrue("中文无空格段落应拆分为多个短语 Token，实际=${tokens.size}", tokens.size >= 6)
+        tokens.forEach { token ->
+            val coreLength = token.text.count { !it.isWhitespace() && Character.getType(it) != Character.OTHER_PUNCTUATION.toInt() }
+            assertTrue("单个中文短语核心长度应在 1..3 字之间，实际=${token.text}", coreLength in 1..3)
+            assertEquals(token.text, text.substring(token.start - 100, token.end - 100))
+        }
+        assertEquals(text, tokens.joinToString("") { it.text })
+    }
+
+    @Test fun mixedChineseEnglishAndNumbersTokenizeCleanly() {
+        val text = "使用WatchReader在2026年阅读第1章，体验很好！"
+        val tokens = Rsvp.tokenize(text)
+
+        assertTrue(tokens.any { it.text == "WatchReader" })
+        assertTrue(tokens.any { it.text == "2026" })
+        assertTrue(tokens.any { it.text.endsWith("！") && it.pause >= 1.7f })
+        assertEquals(text, tokens.joinToString("") { it.text })
+        tokens.forEach { token ->
+            assertEquals(token.text, text.substring(token.start, token.end))
+        }
+    }
+
+    @Test fun punctuationPauseWeightsSentenceAndClauseBreaks() {
+        val tokens = Rsvp.tokenize("你好，世界。Hello!")
+        val commaToken = tokens.first { it.text.contains("，") }
+        val periodToken = tokens.first { it.text.contains("。") }
+        val bangToken = tokens.first { it.text.contains("!") }
+
+        assertTrue(periodToken.pause > commaToken.pause)
+        assertTrue(bangToken.pause > commaToken.pause)
+        assertFalse(tokens.any { it.text == "，" || it.text == "。" || it.text == "!" })
+    }
+
+    @Test fun rsvpWindowPlanAdvancesAcrossBoundaryWithoutSplittingWord() {
+        val chunkText = "alpha beta gam"
+        val documentLength = 30
+        val plan = Rsvp.planWindow(chunkText, chunkStart = 0, documentLength = documentLength)
+
+        assertEquals(listOf("alpha", "beta"), plan.tokens.map { it.text })
+        assertEquals(11, plan.nextWindowStart)
+        assertFalse(plan.reachesDocumentEnd)
+
+        val finalChunk = "gamma delta"
+        val finalPlan = Rsvp.planWindow(finalChunk, chunkStart = 11, documentLength = 22)
+        assertEquals(listOf("gamma", "delta"), finalPlan.tokens.map { it.text })
+        assertEquals(22, finalPlan.nextWindowStart)
+        assertTrue(finalPlan.reachesDocumentEnd)
+    }
 }

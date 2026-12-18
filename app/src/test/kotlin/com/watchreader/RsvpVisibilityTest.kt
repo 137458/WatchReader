@@ -112,6 +112,75 @@ class RsvpVisibilityTest {
         assertTrue(returnedToReader.get())
     }
 
+    @Test fun advancesAcross64KbWindowAndReportsTokenPosition() {
+        val dir = temporary.newFolder("cross-window")
+        val content = "first " + " ".repeat(65530) + "second"
+        DocumentBuilder.write(content, dir)
+        val largeDoc = TextDocument.load(dir)
+        try {
+            val timer = ManualTimer()
+            val positions = mutableListOf<Int>()
+            val book = Book("large-rsvp", "Large", format = "TXT", bytes = content.length.toLong(), characters = content.length, chapters = 1)
+            val vibration = GearVibration(24, {}, {})
+            val crown = MutableSharedFlow<Float>()
+            activity.get().setContent {
+                WatchTheme(dark = true) {
+                    RsvpScreen(
+                        open = OpenBook(book, largeDoc),
+                        prefs = Preferences(readingSpeed = 60),
+                        crown = crown,
+                        vibration = vibration,
+                        pad = PaddingValues(0.dp),
+                        active = true,
+                        wait = timer::wait,
+                        onPositionChange = { positions += it }
+                    )
+                }
+            }
+            compose.waitForIdle()
+            compose.onNodeWithText("first").assertIsDisplayed()
+            compose.waitUntil { timer.count() == 1 }
+            timer.release(0)
+            compose.waitUntil { timer.count() == 2 }
+            compose.onNodeWithText("second").assertIsDisplayed()
+            assertTrue("应回写跨窗后的 Token 起始偏移", positions.any { it >= 65536 })
+        } finally {
+            largeDoc.close()
+        }
+    }
+
+    @Test fun updatesDisplayedRateWhenExternalPreferencesChange() {
+        val timer = ManualTimer()
+        val book = Book("speed-book", "Speed", format = "TXT", bytes = 18, characters = 18, chapters = 1)
+        val vibration = GearVibration(24, {}, {})
+        val crown = MutableSharedFlow<Float>()
+        activity.get().setContent {
+            var speed by remember { mutableStateOf(240) }
+            WatchTheme(dark = true) {
+                Column {
+                    Text(
+                        "加速",
+                        Modifier.clickable(role = Role.Button) { speed = 420 }
+                    )
+                    RsvpScreen(
+                        open = OpenBook(book, document),
+                        prefs = Preferences(readingSpeed = speed),
+                        crown = crown,
+                        vibration = vibration,
+                        pad = PaddingValues(0.dp),
+                        active = false,
+                        wait = timer::wait
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("240 WPM").assertIsDisplayed()
+        compose.onNodeWithText("加速").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("420 WPM").assertIsDisplayed()
+    }
+
     private fun showReader(initiallyActive: Boolean, timer: ManualTimer, onBack: () -> Unit = {}) {
         val book = Book("rsvp-book", "RSVP", format = "TXT", bytes = 18, characters = 18, chapters = 1)
         val vibration = GearVibration(24, {}, {})
