@@ -2,22 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+- Support EPUB 3 `nav` and EPUB 2 `toc.ncx` chapter extraction with exact UTF-16 anchor mapping, full URL percent-decoding, declared charset detection, and block-level newline preservation; fall back to regex chapter detection when TOC is missing.
+- Stream PalmDOC/MOBI records via `RandomAccessFile` to avoid 64 MiB heap spikes, parse PalmDB/MOBI/EXTH title, author, and encoding metadata, and replace naive tag stripping with HTML entity decoding and paragraph breaks.
+- Split oversized untitled sections at paragraph boundaries, add bounded 4096-char LRU block caching with handle reuse in `TextDocument`, and add CJK-aware hybrid tokenization, cross-64KB window continuation, position write-back, reading-time tracking, and `FLAG_KEEP_SCREEN_ON` in RSVP.
+- Add per-session 128-bit token authentication, standard HTTP status reason phrases, throttled upload progress reporting, and a multi-file responsive HTML upload queue to foreground LAN transfer; serialize library/backup mutations with a shared `LibraryMutationLock`.
+- Add `searching` state and title/author matching to cross-book search, debounced slider persistence and a 7-day reading summary card in Settings, top-level quick actions and midnight day-refresh on the Shelf, and `KEYCODE_DPAD_CENTER`/`KEYCODE_ENTER` activation for discrete crown focus buttons.
+
 ### Improved
+- Split `Reader` into focused composables, enforce 100% completion when scrolling to the document end, and persist progress/active reading seconds on `ON_PAUSE`/`ON_STOP` lifecycle transitions.
+- Restrict `SwipeBack` horizontal drag interception to a left-edge zone so `WearSlider` and `SwipeToReveal` gestures are never stolen; unify card/overlay borders onto theme color roles and enforce 48dp minimum touch targets with semantic roles.
 - Deepen round-watch UI/UX adaptation: introduce `RoundLayout.listHorizontalDp` and `arcEdgeHorizontalDp` so scrollable lists and curved-edge bars fit the watch equator and chord geometry without wasting center width.
 - Maximize the reader text viewport by slimming the top status strip and bottom dock to the round bezels, adding top/bottom fading edges, smooth 86%-viewport anchor scrolling, non-blocking bookmark toast feedback, an immersive reading toggle, and animated tools switching.
 - Add hierarchical `AnimatedContent` page transitions, `AnimatedVisibility` modal overlays, scaled rounded-edge swipe-back dismissal, and edge fade overlays on `CrownScalingList`.
 - Refine Shelf, RSVP, Search, Settings, Chapter, Bookmark, and Transfer screens with format-tinted badges, tabular numerals, ORP focal framing with persistent WPM rate updates, keyword-highlighted search pills, live typography preview, chapter index/percent progress, swipe-to-delete bookmarks, and enlarged QR framing.
-
-### Fixed
-- Fix empty-shelf crown focus ring visibility by applying distinct tonal/primary container styling and pill-hugging borders, add a live crown focus cue, and unlock `AutoCenteringParams(itemIndex = 0)` so populated shelf crown rotation can scroll back to the top header while preserving shelf scroll position across navigation.
-- Match today's date when computing daily reading minutes and wire reading-session duration recording from the reader screen.
-- Eliminate reader bottom toolbar overlap over reading text and ensure pure black AMOLED window background on cold launch.
-- Validate persisted and restored library state before publishing it; preserve book files on failed updates and merge restores with the latest state.
-- Serialize imports, remove abandoned staging data, collect shared file URIs, and avoid restoring a saved selection before its book is validated.
-- Bound PalmDOC output and normalize crown input; preserve event order and match OPPO effect 302 replace-pending scheduling.
-- Keep LAN listening foreground-only, cap request concurrency, reject incomplete headers, and apply haptic-setting changes to active RSVP input.
-
-### Improved
 - Add Wear Compose curved bezel `ScrollIndicator` to scrollable watch lists and the reader viewport; use `SwipeToReveal` with long-press delete and format/latest badges on shelf book cards.
 - Expand reader body width via mid-chord round geometry, add top reading progress bar and quick font-size/theme controls inside reader tools, highlight RSVP focal characters with tap-to-pause, and expose line-spacing, tap-mode, and shelf-sort controls in Settings.
 - Expand Search and Settings list viewports by moving bottom safe padding into list content padding, refine chapter/bookmark/transfer/overlay cards and destructive button styling, and add QR quiet-zone framing.
@@ -25,6 +23,9 @@
 - Open search hits at their matching text, keep reader controls on demand, pin the search field, and preserve the transfer address during uploads.
 - Improve shelf ordering, chapter/bookmark context, transfer QR codes, RSVP position feedback, and crown focus on empty or non-scrolling screens.
 - Bridge Material 3 roles into Wear Compose, use compact theme/font choices, and expose custom controls and blocking overlays with accessibility semantics.
+
+### Fixed
+- Fix `HttpTransferServer` `ByteArrayOutputStream.toString(Charset)` API 33 call, `WatchScaffold` unused scaffold padding parameter, and `AndroidManifest.xml` watch feature lint error; move `server.start` and ZXing QR encoding off the main thread.
 
 ## 3.0.0 - 2026-12-15
 
