@@ -1,20 +1,28 @@
 package com.watchreader.app
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme as M3MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -24,15 +32,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.AutoCenteringParams
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.RevealDirection
+import androidx.wear.compose.material3.SwipeToReveal
 import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.rememberRevealState
 import com.watchreader.device.GearVibration
 import com.watchreader.ui.CrownScalingList
+import com.watchreader.ui.rememberRoundMetrics
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun ChapterScreen(
@@ -44,25 +57,31 @@ fun ChapterScreen(
     vibration: GearVibration,
     pad: PaddingValues
 ) {
-    val layoutDirection = LocalLayoutDirection.current
+    val metrics = rememberRoundMetrics()
+    val listHorizontal = metrics.listHorizontalDp.dp
     val currentChapterStart = open.document.index.chapterAt(currentOffset).start
     val chapters = open.document.index.chapters
+    val documentLength = open.document.index.length.coerceAtLeast(1)
+    val currentIndex = chapters.indexOfFirst { it.start == currentChapterStart }
     val state = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    val scope = rememberCoroutineScope()
+
     LaunchedEffect(open.book.id, currentChapterStart) {
-        val chapterIndex = chapters.indexOfFirst { it.start == currentChapterStart }
-        if (chapterIndex >= 0) state.scrollToItem(chapterIndex + 1)
+        if (currentIndex >= 0) state.scrollToItem(currentIndex + 1)
     }
+
     Box(Modifier.fillMaxSize()) {
         CrownScalingList(
             crown = crown,
             hapticsEnabled = hapticsEnabled,
             vibration = vibration,
             modifier = Modifier.fillMaxSize(),
+            showEdgeFade = true,
             contentPadding = PaddingValues(
-                start = pad.calculateLeftPadding(layoutDirection),
-                end = pad.calculateRightPadding(layoutDirection),
-                top = pad.calculateTopPadding() + 6.dp,
-                bottom = pad.calculateBottomPadding() + 8.dp
+                start = listHorizontal,
+                end = listHorizontal,
+                top = (pad.calculateTopPadding() - 16.dp).coerceAtLeast(20.dp),
+                bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
             ),
             autoCentering = AutoCenteringParams(itemIndex = 0),
             state = state
@@ -70,7 +89,8 @@ fun ChapterScreen(
             item(key = "chapter-header") {
                 Column(
                     Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
                         "目录",
@@ -79,11 +99,27 @@ fun ChapterScreen(
                         textAlign = TextAlign.Center
                     )
                     if (chapters.isNotEmpty()) {
-                        Text(
-                            "共 ${chapters.size} 章",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelSmall
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "共 ${chapters.size} 章",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            if (currentIndex >= 0) {
+                                Text(
+                                    "定位第 ${currentIndex + 1} 章",
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(M3MaterialTheme.colorScheme.primaryContainer)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    color = M3MaterialTheme.colorScheme.onPrimaryContainer,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -100,31 +136,65 @@ fun ChapterScreen(
                 items(chapters.size, key = { "${chapters[it].start}-$it" }) { index ->
                     val chapter = chapters[index]
                     val isCurrent = chapter.start == currentChapterStart
-                    FilledTonalButton(
+                    val chapterPercent = (chapter.start.toFloat() / documentLength * 100).roundToInt().coerceIn(0, 100)
+                    Card(
                         onClick = { select(chapter.start) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics {
-                            contentDescription = if (isCurrent) "当前章节 ${chapter.title}" else "打开章节 ${chapter.title}"
-                            selected = isCurrent
-                        },
-                        colors = if (isCurrent) {
-                            ButtonDefaults.filledTonalButtonColors(
-                                containerColor = M3MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = M3MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        } else {
-                            ButtonDefaults.filledTonalButtonColors(
-                                containerColor = M3MaterialTheme.colorScheme.surfaceContainer,
-                                contentColor = M3MaterialTheme.colorScheme.onSurface
-                            )
-                        },
-                        border = if (isCurrent) BorderStroke(1.5.dp, M3MaterialTheme.colorScheme.primary) else null
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .semantics {
+                                contentDescription = if (isCurrent) "当前章节 ${chapter.title}" else "打开章节 ${chapter.title}"
+                                selected = isCurrent
+                            },
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isCurrent) M3MaterialTheme.colorScheme.primaryContainer else M3MaterialTheme.colorScheme.surfaceContainer,
+                            contentColor = if (isCurrent) M3MaterialTheme.colorScheme.onPrimaryContainer else M3MaterialTheme.colorScheme.onSurface
+                        ),
+                        border = if (isCurrent) BorderStroke(1.5.dp, M3MaterialTheme.colorScheme.primary) else BorderStroke(0.5.dp, M3MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Text(
-                            if (isCurrent) "当前 · ${chapter.title}" else chapter.title,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
-                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                (index + 1).toString().padStart(2, '0'),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(
+                                        if (isCurrent) M3MaterialTheme.colorScheme.primary
+                                        else M3MaterialTheme.colorScheme.surfaceContainerHighest
+                                    )
+                                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                                color = if (isCurrent) M3MaterialTheme.colorScheme.onPrimary else M3MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            Text(
+                                chapter.title,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                            Text(
+                                if (isCurrent) "当前" else "$chapterPercent%",
+                                color = if (isCurrent) M3MaterialTheme.colorScheme.primary else M3MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                if (currentIndex >= 0 && chapters.size > 6) {
+                    item(key = "chapter-back-to-current") {
+                        FilledTonalButton(
+                            onClick = { scope.launch { state.animateScrollToItem(currentIndex + 1) } },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        ) {
+                            Text("回到当前章")
+                        }
                     }
                 }
             }
@@ -143,18 +213,22 @@ fun BookmarkScreen(
     onDelete: (String) -> Unit = {}
 ) {
     val bookmarks = open.book.bookmarks
-    val layoutDirection = LocalLayoutDirection.current
+    val documentLength = open.document.index.length.coerceAtLeast(1)
+    val metrics = rememberRoundMetrics()
+    val listHorizontal = metrics.listHorizontalDp.dp
+
     Box(Modifier.fillMaxSize()) {
         CrownScalingList(
             crown = crown,
             hapticsEnabled = hapticsEnabled,
             vibration = vibration,
             modifier = Modifier.fillMaxSize(),
+            showEdgeFade = true,
             contentPadding = PaddingValues(
-                start = pad.calculateLeftPadding(layoutDirection),
-                end = pad.calculateRightPadding(layoutDirection),
-                top = pad.calculateTopPadding() + 6.dp,
-                bottom = pad.calculateBottomPadding() + 8.dp
+                start = listHorizontal,
+                end = listHorizontal,
+                top = (pad.calculateTopPadding() - 16.dp).coerceAtLeast(20.dp),
+                bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
             ),
             autoCentering = AutoCenteringParams(itemIndex = 0)
         ) {
@@ -171,7 +245,7 @@ fun BookmarkScreen(
                     )
                     if (bookmarks.isNotEmpty()) {
                         Text(
-                            "共 ${bookmarks.size} 个 · 长按删除",
+                            "共 ${bookmarks.size} 个 · 左滑或长按删除",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -181,13 +255,18 @@ fun BookmarkScreen(
             if (bookmarks.isEmpty()) {
                 item(key = "bookmark-empty") {
                     Column(
-                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(M3MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             "还没有书签",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleSmall,
                             textAlign = TextAlign.Center
                         )
                         Text(
@@ -206,34 +285,64 @@ fun BookmarkScreen(
                     val excerpt = open.document.excerptAround(bookmark.offset, 36)
                         .replace(Regex("\\s+"), " ")
                         .trim()
-                    Card(
-                        onClick = { select(bookmark.offset) },
-                        onLongClick = { onDelete(bookmark.id) },
-                        onLongClickLabel = "删除书签 $label",
-                        modifier = Modifier.fillMaxWidth().semantics {
-                            contentDescription = "跳转到书签 $label，$excerpt"
+                    val bookmarkPercent = (bookmark.offset.toFloat() / documentLength * 100).roundToInt().coerceIn(0, 100)
+                    val revealState = rememberRevealState()
+
+                    SwipeToReveal(
+                        primaryAction = {
+                            PrimaryActionButton(
+                                onClick = { onDelete(bookmark.id) },
+                                icon = { Icon(Icons.Default.Delete, contentDescription = "删除书签 $label") },
+                                text = { Text("删除") }
+                            )
                         },
-                        colors = CardDefaults.cardColors(
-                            containerColor = M3MaterialTheme.colorScheme.surfaceContainer,
-                            contentColor = M3MaterialTheme.colorScheme.onSurface
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        onSwipePrimaryAction = { onDelete(bookmark.id) },
+                        revealState = revealState,
+                        revealDirection = RevealDirection.RightToLeft,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                label,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = M3MaterialTheme.colorScheme.tertiary,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                            Text(
-                                excerpt.ifBlank { chapter.title },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        Card(
+                            onClick = { select(bookmark.offset) },
+                            onLongClick = { onDelete(bookmark.id) },
+                            onLongClickLabel = "删除书签 $label",
+                            modifier = Modifier.fillMaxWidth().semantics {
+                                contentDescription = "跳转到书签 $label，$excerpt"
+                            },
+                            colors = CardDefaults.cardColors(
+                                containerColor = M3MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = M3MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = BorderStroke(0.5.dp, M3MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        label,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = M3MaterialTheme.colorScheme.tertiary,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                    Text(
+                                        "$bookmarkPercent%",
+                                        color = M3MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                                Text(
+                                    excerpt.ifBlank { chapter.title },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

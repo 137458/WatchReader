@@ -244,7 +244,8 @@ class WatchInteractionTest {
                     )
                 }
 
-                compose.onNodeWithText("书签").assertIsDisplayed()
+                compose.onNodeWithText("书签").assertIsDisplayed().performClick()
+                compose.onNodeWithText("已添书签").assertIsDisplayed()
                 compose.onNodeWithText("工具").assertIsDisplayed().performClick()
                 compose.onNodeWithText("阅读工具").assertIsDisplayed()
                 compose.onNodeWithText("继续阅读").assertIsDisplayed()
@@ -255,6 +256,17 @@ class WatchInteractionTest {
                 }
                 compose.onNodeWithText("A+").assertIsDisplayed()
                 compose.onNodeWithText("A-").assertIsDisplayed()
+                compose.runOnIdle { crown.tryEmit(10_000f) }
+                compose.waitUntil {
+                    compose.onAllNodesWithText("沉浸阅读").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("沉浸阅读").assertIsDisplayed().performClick()
+                compose.runOnIdle { crown.tryEmit(-10_000f) }
+                compose.waitUntil {
+                    compose.onAllNodesWithText("继续阅读").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("继续阅读").performClick()
+                compose.onAllNodesWithText("书签").fetchSemanticsNodes().isEmpty()
             } finally {
                 doc.close()
             }

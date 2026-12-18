@@ -35,3 +35,34 @@ fun WatchScaffold(content: @Composable (PaddingValues) -> Unit) {
         }
     }
 }
+
+/**
+ * 计算当前屏幕尺寸下适用于滚屏列表与贴弧控件的圆屏安全边距，
+ * 避免全页面均被最窄弦长压缩宽度。
+ */
+@Composable
+fun rememberRoundMetrics(): RoundMetrics {
+    val configuration = LocalConfiguration.current
+    val widthDp = configuration.screenWidthDp.toFloat().coerceAtLeast(180f)
+    val heightDp = configuration.screenHeightDp.toFloat().coerceAtLeast(180f)
+    val isRound = configuration.isScreenRound
+    return RoundMetrics(
+        widthDp = widthDp,
+        heightDp = heightDp,
+        isRound = isRound,
+        listHorizontalDp = RoundLayout.listHorizontalDp(widthDp, heightDp, isRound),
+        readingHorizontalDp = RoundLayout.readingHorizontalDp(widthDp, heightDp, isRound),
+        topBarHorizontalDp = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 22f, isRound),
+        bottomBarHorizontalDp = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 32f, isRound)
+    )
+}
+
+data class RoundMetrics(
+    val widthDp: Float,
+    val heightDp: Float,
+    val isRound: Boolean,
+    val listHorizontalDp: Float,
+    val readingHorizontalDp: Float,
+    val topBarHorizontalDp: Float,
+    val bottomBarHorizontalDp: Float
+)

@@ -1,23 +1,46 @@
 package com.watchreader.app
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.AutoCenteringParams
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.material3.Card
@@ -38,6 +61,7 @@ import com.watchreader.core.SortMode
 import com.watchreader.core.TapMode
 import com.watchreader.device.GearVibration
 import com.watchreader.ui.CrownScalingList
+import com.watchreader.ui.rememberRoundMetrics
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -54,42 +78,124 @@ internal fun Search(
     open: (Book, Int?) -> Unit,
     pad: PaddingValues
 ) {
-    val layoutDirection = LocalLayoutDirection.current
-    val startPad = pad.calculateLeftPadding(layoutDirection)
-    val endPad = pad.calculateRightPadding(layoutDirection)
+    val metrics = rememberRoundMetrics()
+    val listHorizontal = metrics.listHorizontalDp.dp
+    val topArcHorizontal = metrics.topBarHorizontalDp.dp
+    val cleanQuery = query.trim()
+
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = setQuery,
-            modifier = Modifier
+        Column(
+            Modifier
                 .fillMaxWidth()
-                .padding(start = startPad, end = endPad, top = pad.calculateTopPadding() + 2.dp),
-            singleLine = true,
-            shape = RoundedCornerShape(22.dp),
-            label = { Text("搜索全书") }
-        )
+                .padding(
+                    start = topArcHorizontal,
+                    end = topArcHorizontal,
+                    top = 10.dp,
+                    bottom = 4.dp
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                "搜索全书",
+                color = MaterialTheme.colorScheme.primary,
+                style = WearMaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1
+            )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 38.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.Search,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(6.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            "书名或关键词…",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = WearMaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = setQuery,
+                        singleLine = true,
+                        textStyle = WearMaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClickLabel = "清空搜索") { setQuery("") }
+                            .semantics { contentDescription = "清空搜索" },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
         CrownScalingList(
             crown = crown,
             hapticsEnabled = hapticsEnabled,
             vibration = vibration,
             modifier = Modifier.weight(1f).fillMaxWidth(),
+            showEdgeFade = true,
             contentPadding = PaddingValues(
-                start = startPad,
-                end = endPad,
-                top = 6.dp,
-                bottom = pad.calculateBottomPadding() + 8.dp
+                start = listHorizontal,
+                end = listHorizontal,
+                top = 4.dp,
+                bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
             ),
             autoCentering = AutoCenteringParams(itemIndex = 0)
         ) {
-            if (query.isBlank()) {
+            if (cleanQuery.isEmpty()) {
                 item(key = "search-prompt") {
-                    Text(
-                        "输入书名或正文关键词",
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = WearMaterialTheme.typography.bodyMedium
-                    )
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            "输入书名或正文关键词",
+                            textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = WearMaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            "至少输入 2 个字符开始匹配",
+                            textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = WearMaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
             } else if (hits.isEmpty()) {
                 item(key = "search-empty") {
@@ -102,9 +208,22 @@ internal fun Search(
                     )
                 }
             } else {
+                item(key = "search-count") {
+                    Text(
+                        "共 ${hits.size} 处匹配",
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = WearMaterialTheme.typography.labelSmall
+                    )
+                }
                 items(hits.size, key = { "${hits[it].bookId}-${hits[it].offset}-$it" }) { index ->
                     val hit = hits[index]
                     val book = books.firstOrNull { it.id == hit.bookId } ?: return@items
+                    val highlightColor = MaterialTheme.colorScheme.primary
+                    val highlightedContext = remember(hit.context, cleanQuery, highlightColor) {
+                        highlightKeyword(hit.context, cleanQuery, highlightColor)
+                    }
                     Card(
                         onClick = { open(book, hit.offset) },
                         modifier = Modifier.fillMaxWidth(),
@@ -112,6 +231,7 @@ internal fun Search(
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -123,7 +243,7 @@ internal fun Search(
                                 style = WearMaterialTheme.typography.labelLarge
                             )
                             Text(
-                                hit.context,
+                                highlightedContext,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                                 style = WearMaterialTheme.typography.bodySmall
@@ -136,6 +256,23 @@ internal fun Search(
     }
 }
 
+private fun highlightKeyword(text: String, keyword: String, color: androidx.compose.ui.graphics.Color) =
+    buildAnnotatedString {
+        append(text)
+        if (keyword.isBlank()) return@buildAnnotatedString
+        var start = 0
+        while (start < text.length) {
+            val found = text.indexOf(keyword, startIndex = start, ignoreCase = true)
+            if (found < 0) break
+            addStyle(
+                SpanStyle(color = color, fontWeight = FontWeight.Bold),
+                found,
+                found + keyword.length
+            )
+            start = found + keyword.length
+        }
+    }
+
 @Composable
 internal fun Settings(
     prefs: Preferences,
@@ -147,18 +284,23 @@ internal fun Settings(
     backup: () -> Unit,
     restore: () -> Unit
 ) {
-    val layoutDirection = LocalLayoutDirection.current
-    val startPad = pad.calculateLeftPadding(layoutDirection)
-    val endPad = pad.calculateRightPadding(layoutDirection)
+    val metrics = rememberRoundMetrics()
+    val listHorizontal = metrics.listHorizontalDp.dp
+    val previewFamily = when (prefs.font) {
+        FontMode.SERIF -> FontFamily.Serif
+        FontMode.MONO -> FontFamily.Monospace
+        FontMode.SANS -> FontFamily.SansSerif
+    }
+
     Column(Modifier.fillMaxSize()) {
         Text(
             "设置",
             Modifier
                 .fillMaxWidth()
                 .padding(
-                    start = startPad,
-                    end = endPad,
-                    top = pad.calculateTopPadding() + 2.dp,
+                    start = metrics.topBarHorizontalDp.dp,
+                    end = metrics.topBarHorizontalDp.dp,
+                    top = 10.dp,
                     bottom = 2.dp
                 ),
             textAlign = TextAlign.Center,
@@ -170,11 +312,12 @@ internal fun Settings(
             hapticsEnabled = hapticsEnabled,
             vibration = vibration,
             modifier = Modifier.weight(1f).fillMaxWidth(),
+            showEdgeFade = true,
             contentPadding = PaddingValues(
-                start = startPad,
-                end = endPad,
+                start = listHorizontal,
+                end = listHorizontal,
                 top = 4.dp,
-                bottom = pad.calculateBottomPadding() + 8.dp
+                bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
             ),
             autoCentering = AutoCenteringParams(itemIndex = 0)
         ) {
@@ -183,7 +326,8 @@ internal fun Settings(
                     checked = prefs.keepScreenOn,
                     onCheckedChange = { checked -> model.updatePreferences { it.copy(keepScreenOn = checked) } },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("保持亮屏") }
+                    label = { Text("保持亮屏") },
+                    secondaryLabel = { Text("阅读正文时不自动息屏") }
                 )
             }
             item(key = "pref-haptics") {
@@ -191,7 +335,8 @@ internal fun Settings(
                     checked = prefs.haptics,
                     onCheckedChange = { checked -> model.updatePreferences { it.copy(haptics = checked) } },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("表冠振感") }
+                    label = { Text("表冠振感") },
+                    secondaryLabel = { Text("旋转表冠时提供棘轮反馈") }
                 )
             }
             item(key = "pref-clean") {
@@ -199,7 +344,8 @@ internal fun Settings(
                     checked = prefs.cleanTypography,
                     onCheckedChange = { checked -> model.updatePreferences { it.copy(cleanTypography = checked) } },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("净化排版") }
+                    label = { Text("净化排版") },
+                    secondaryLabel = { Text("合并冗余空行与空格") }
                 )
             }
             item(key = "pref-size-label") {
@@ -216,6 +362,22 @@ internal fun Settings(
                     valueRange = 12f..26f,
                     steps = 13,
                     modifier = Modifier.fillMaxWidth()
+                )
+            }
+            item(key = "pref-typography-preview") {
+                Text(
+                    "山高月小，水落石出。当前预览 ${prefs.textSize}sp · ${prefs.lineSpacing}x",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    fontSize = prefs.textSize.sp,
+                    lineHeight = (prefs.textSize * prefs.lineSpacing).sp,
+                    fontFamily = previewFamily,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             settingChoiceSection(

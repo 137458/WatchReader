@@ -1,14 +1,20 @@
 package com.watchreader.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.AutoCenteringParams
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
@@ -35,6 +41,7 @@ fun CrownScalingList(
     contentPadding: PaddingValues = PaddingValues(),
     rotaryEnabled: Boolean = true,
     showScrollIndicator: Boolean = true,
+    showEdgeFade: Boolean = false,
     autoCentering: AutoCenteringParams? = AutoCenteringParams(itemIndex = 0),
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(6.dp),
     state: ScalingLazyListState = rememberScalingLazyListState(),
@@ -58,6 +65,23 @@ fun CrownScalingList(
             rotaryScrollableBehavior = null,
             content = content
         )
+        if (showEdgeFade) {
+            val bg = MaterialTheme.colorScheme.background
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(18.dp)
+                    .background(Brush.verticalGradient(listOf(bg, Color.Transparent)))
+            )
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, bg)))
+            )
+        }
         if (showScrollIndicator) {
             ScrollIndicator(
                 state = state,

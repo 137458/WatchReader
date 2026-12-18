@@ -7,6 +7,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -19,6 +20,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.dp
 import com.watchreader.ui.WatchMotion
 import kotlin.math.abs
 import kotlin.math.max
@@ -72,8 +74,16 @@ fun Modifier.swipeBack(
 
     onSizeChanged { widthPx = it.width }
         .graphicsLayer {
+            val progress = SwipeBackPolicy.progress(animatedOffset, widthPx.toFloat())
+            val scale = 1f - 0.10f * progress
             translationX = animatedOffset
-            alpha = 1f - 0.28f * SwipeBackPolicy.progress(animatedOffset, widthPx.toFloat())
+            scaleX = scale
+            scaleY = scale
+            alpha = 1f - 0.25f * progress
+            if (progress > 0.005f) {
+                clip = true
+                shape = RoundedCornerShape((progress * 120f).coerceAtLeast(24f).dp)
+            }
         }
         .pointerInput(enabled, navigationKey, widthPx) {
             if (!enabled) return@pointerInput

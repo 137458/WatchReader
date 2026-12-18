@@ -1,14 +1,18 @@
 package com.watchreader.app
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,8 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -48,7 +53,6 @@ import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.FilledTonalButton
-import androidx.wear.compose.material3.LinearProgressIndicator as WearLinearProgressIndicator
 import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.RevealDirection
@@ -65,6 +69,8 @@ import com.watchreader.device.CrownEventCollector
 import com.watchreader.device.CrownFocusStepper
 import com.watchreader.device.GearVibration
 import com.watchreader.ui.CrownScalingList
+import com.watchreader.ui.WatchMotion
+import com.watchreader.ui.rememberRoundMetrics
 import kotlinx.coroutines.flow.MutableSharedFlow
 import java.time.LocalDate
 
@@ -93,7 +99,8 @@ internal fun Shelf(
 ) {
     var emptyShelfFocus by rememberSaveable { mutableIntStateOf(0) }
     val focusStepper = remember(books.isEmpty()) { CrownFocusStepper() }
-    val layoutDirection = LocalLayoutDirection.current
+    val metrics = rememberRoundMetrics()
+    val horizontalPad = metrics.listHorizontalDp.dp
     val todayMinutes = remember(days) { ReadingLedger.minutesForDay(days, LocalDate.now().toString()) }
     val orderedBooks = remember(books, sortMode) { BookSorting.sort(books, sortMode) }
 
@@ -121,21 +128,22 @@ internal fun Shelf(
         hapticsEnabled = hapticsEnabled,
         vibration = vibration,
         modifier = Modifier.fillMaxSize(),
+        showEdgeFade = true,
         contentPadding = PaddingValues(
-            start = pad.calculateLeftPadding(layoutDirection),
-            end = pad.calculateRightPadding(layoutDirection),
-            top = pad.calculateTopPadding() + 4.dp,
-            bottom = pad.calculateBottomPadding() + 8.dp
+            start = horizontalPad,
+            end = horizontalPad,
+            top = (pad.calculateTopPadding() - 16.dp).coerceAtLeast(18.dp),
+            bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
         ),
         rotaryEnabled = books.isNotEmpty(),
-        autoCentering = AutoCenteringParams(itemIndex = 0),
+        autoCentering = if (books.isEmpty()) AutoCenteringParams(itemIndex = 0) else AutoCenteringParams(itemIndex = 1),
         state = state
     ) {
         item(key = "shelf-header") {
             Column(
                 Modifier.fillMaxWidth().padding(vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     "WatchReader",
@@ -148,20 +156,24 @@ internal fun Shelf(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "今日阅读 $todayMinutes 分",
+                        if (books.isEmpty()) "今日阅读 $todayMinutes 分" else "今日 $todayMinutes 分 · ${books.size} 本",
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             .padding(horizontal = 8.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = WearMaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
                     if (books.isEmpty()) {
                         Text(
                             "表冠·${EMPTY_FOCUS_LABELS[emptyShelfFocus]}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                            style = WearMaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                             maxLines = 1
                         )
                     }
@@ -215,16 +227,16 @@ internal fun Shelf(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Text("还没有书", style = MaterialTheme.typography.titleSmall)
+                    Text("还没有书", style = WearMaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     Text(
                         "支持 TXT · EPUB · FB2 · MOBI",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = WearMaterialTheme.typography.labelSmall,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -286,12 +298,12 @@ internal fun Shelf(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(importing.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                    Text(importing.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = WearMaterialTheme.typography.labelMedium)
                     LinearProgressIndicator(
                         progress = { if (importing.total > 0) importing.done.toFloat() / importing.total else 0f },
                         modifier = Modifier.fillMaxWidth()
@@ -311,6 +323,11 @@ private fun ShelfActionPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.03f else 1f,
+        animationSpec = tween(WatchMotion.DUR_CONTENT_CHANGE),
+        label = "pill-focus-scale"
+    )
     val colors = if (focused) {
         ButtonDefaults.filledTonalButtonColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -327,10 +344,13 @@ private fun ShelfActionPill(
     } else {
         BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     }
-    val pillModifier = if (selectionTrackable) {
+    val pillModifier = (if (selectionTrackable) {
         modifier.heightIn(min = 48.dp).semantics { selected = focused }
     } else {
         modifier.heightIn(min = 48.dp)
+    }).graphicsLayer {
+        scaleX = scale
+        scaleY = scale
     }
 
     FilledTonalButton(
@@ -373,6 +393,7 @@ private fun BookCard(
     delete: (Book) -> Unit
 ) {
     val revealState = rememberRevealState()
+    val (badgeBg, badgeFg) = formatBadgeColors(book.format)
     SwipeToReveal(
         primaryAction = {
             PrimaryActionButton(
@@ -395,8 +416,8 @@ private fun BookCard(
                 containerColor = if (isLatest) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = MaterialTheme.colorScheme.onSurface
             ),
-            border = if (isLatest) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+            border = if (isLatest) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)) else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(
@@ -415,34 +436,51 @@ private fun BookCard(
                         book.format,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            .background(badgeBg)
                             .padding(horizontal = 5.dp, vertical = 1.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelSmall,
+                        color = badgeFg,
+                        style = WearMaterialTheme.typography.labelSmall,
                         maxLines = 1
                     )
                 }
-                WearLinearProgressIndicator(
-                    progress = { book.fraction },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(book.fraction.coerceIn(0f, 1f))
+                            .height(3.dp)
+                            .clip(CircleShape)
+                            .background(if (isLatest) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
+                    )
+                }
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "${book.percent}% · ${book.chapters} 章",
+                        if (book.percent >= 100) "已读完 · ${book.chapters} 章" else "${book.percent}% · ${book.chapters} 章",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = WearMaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (isLatest) {
+                    val trailingLabel = when {
+                        isLatest && book.bookmarks.isNotEmpty() -> "最近 · ${book.bookmarks.size}签"
+                        isLatest -> "最近 · 继续"
+                        book.bookmarks.isNotEmpty() -> "${book.bookmarks.size} 签"
+                        else -> null
+                    }
+                    if (trailingLabel != null) {
                         Text(
-                            "最近",
-                            color = MaterialTheme.colorScheme.tertiary,
-                            style = MaterialTheme.typography.labelSmall,
+                            trailingLabel,
+                            color = if (isLatest) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                            style = WearMaterialTheme.typography.labelSmall,
                             maxLines = 1
                         )
                     }
@@ -450,4 +488,12 @@ private fun BookCard(
             }
         }
     }
+}
+
+@Composable
+private fun formatBadgeColors(format: String): Pair<Color, Color> = when (format.uppercase()) {
+    "EPUB" -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+    "MOBI", "AZW3", "AZW", "PRC" -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+    "FB2", "HTML", "HTM" -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+    else -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.primary
 }

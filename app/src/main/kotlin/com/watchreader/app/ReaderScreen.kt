@@ -1,5 +1,12 @@
 package com.watchreader.app
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -9,14 +16,23 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,9 +49,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -50,13 +67,16 @@ import androidx.wear.compose.material3.Button as WearButton
 import androidx.wear.compose.material3.ButtonDefaults as WearButtonDefaults
 import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
 import androidx.wear.compose.material3.LinearProgressIndicator as WearLinearProgressIndicator
+import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.OutlinedButton as WearOutlinedButton
 import androidx.wear.compose.material3.ScrollIndicator
+import androidx.wear.compose.material3.SwitchButton as WearSwitchButton
 import androidx.wear.compose.material3.Text
 import com.watchreader.core.DisplayMode
 import com.watchreader.core.FontMode
 import com.watchreader.core.Preferences
+import com.watchreader.core.TapMode
 import com.watchreader.device.CrownEventCollector
 import com.watchreader.device.CrownInput
 import com.watchreader.device.GearVibration
@@ -64,6 +84,8 @@ import com.watchreader.device.RoundLayout
 import com.watchreader.reading.ReaderTextProjection
 import com.watchreader.reading.ReaderWindow
 import com.watchreader.ui.CrownScalingList
+import com.watchreader.ui.WatchMotion
+import com.watchreader.ui.rememberRoundMetrics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -92,11 +114,22 @@ internal fun Reader(
     var windowStart by rememberSaveable(open.book.id) { mutableIntStateOf(ReaderWindow.startFor(initialOffset, documentLength)) }
     var offset by rememberSaveable(open.book.id) { mutableIntStateOf(initialOffset) }
     var pendingScrollOffset by remember(open.book.id) { mutableStateOf<Int?>(initialOffset) }
+    var immersive by rememberSaveable { mutableStateOf(false) }
+    var bookmarkPulseCount by remember { mutableIntStateOf(0) }
+    var showBookmarkToast by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val projection = remember(windowStart, prefs.cleanTypography, open.document) {
         ReaderTextProjection.create(open.document.read(windowStart, ReaderWindow.CAPACITY), prefs.cleanTypography)
     }
     var textLayout by remember(projection) { mutableStateOf<TextLayoutResult?>(null) }
+
+    LaunchedEffect(bookmarkPulseCount) {
+        if (bookmarkPulseCount > 0) {
+            showBookmarkToast = true
+            delay(1600)
+            showBookmarkToast = false
+        }
+    }
 
     DisposableEffect(open.book.id) {
         val enteredAt = System.currentTimeMillis()
@@ -169,240 +202,398 @@ internal fun Reader(
     val currentChapter = remember(open.document, offset) { open.document.index.chapterAt(offset) }
     val percent = if (documentLength == 0) 0 else
         (offset.toFloat() / documentLength * 100).roundToInt().coerceIn(0, 100)
+    val roundMetrics = rememberRoundMetrics()
 
-    if (showTools) {
-        val direction = LocalLayoutDirection.current
-        val displayLabel = when (prefs.display) {
-            DisplayMode.SYSTEM -> "系统"
-            DisplayMode.DARK -> "深色"
-            DisplayMode.LIGHT -> "浅色"
-        }
-        val nextDisplay = when (prefs.display) {
-            DisplayMode.SYSTEM -> DisplayMode.DARK
-            DisplayMode.DARK -> DisplayMode.LIGHT
-            DisplayMode.LIGHT -> DisplayMode.SYSTEM
-        }
-        CrownScalingList(
-            crown = crown,
-            hapticsEnabled = prefs.haptics,
-            vibration = vibration,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = pad.calculateLeftPadding(direction),
-                end = pad.calculateRightPadding(direction),
-                top = pad.calculateTopPadding() + 6.dp,
-                bottom = pad.calculateBottomPadding() + 8.dp
-            )
-        ) {
-            item(key = "tools-title") {
-                Text(
-                    "阅读工具",
-                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.primary,
-                    style = WearMaterialTheme.typography.titleMedium
+    AnimatedContent(
+        targetState = showTools,
+        transitionSpec = {
+            (fadeIn(tween(WatchMotion.DUR_FADE_IN)) +
+                scaleIn(tween(WatchMotion.DUR_CONTENT_CHANGE), initialScale = 0.96f)) togetherWith
+                (fadeOut(tween(WatchMotion.DUR_FADE_OUT)) +
+                    scaleOut(tween(WatchMotion.DUR_CONTENT_EXIT), targetScale = 0.96f))
+        },
+        label = "reader-tools-switch"
+    ) { toolsVisible ->
+        if (toolsVisible) {
+            val listHorizontal = roundMetrics.listHorizontalDp.dp
+            val displayLabel = when (prefs.display) {
+                DisplayMode.SYSTEM -> "主题·系统"
+                DisplayMode.DARK -> "主题·深色"
+                DisplayMode.LIGHT -> "主题·浅色"
+            }
+            val nextDisplay = when (prefs.display) {
+                DisplayMode.SYSTEM -> DisplayMode.DARK
+                DisplayMode.DARK -> DisplayMode.LIGHT
+                DisplayMode.LIGHT -> DisplayMode.SYSTEM
+            }
+            val tapLabel = when (prefs.tapMode) {
+                TapMode.LEFT_RIGHT -> "点按·左右"
+                TapMode.VERTICAL -> "点按·上下"
+                TapMode.OFF -> "点按·关闭"
+            }
+            val nextTap = when (prefs.tapMode) {
+                TapMode.LEFT_RIGHT -> TapMode.VERTICAL
+                TapMode.VERTICAL -> TapMode.OFF
+                TapMode.OFF -> TapMode.LEFT_RIGHT
+            }
+            CrownScalingList(
+                crown = crown,
+                hapticsEnabled = prefs.haptics,
+                vibration = vibration,
+                modifier = Modifier.fillMaxSize(),
+                showEdgeFade = true,
+                autoCentering = androidx.wear.compose.foundation.lazy.AutoCenteringParams(itemIndex = 1),
+                contentPadding = PaddingValues(
+                    start = listHorizontal,
+                    end = listHorizontal,
+                    top = (pad.calculateTopPadding() - 16.dp).coerceAtLeast(18.dp),
+                    bottom = (pad.calculateBottomPadding() - 16.dp).coerceAtLeast(20.dp)
                 )
-            }
-            item(key = "tools-chapter") {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        currentChapter.title.ifBlank { open.book.title },
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        style = WearMaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        "$percent% · ${open.book.bookmarks.size} 个书签",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-            }
-            item(key = "tools-resume") {
-                WearButton({ setShowTools(false) }, Modifier.fillMaxWidth()) { Text("继续阅读") }
-            }
-            item(key = "tools-nav-1") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WearFilledTonalButton(chapters, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("目录") }
-                    WearFilledTonalButton(bookmarks, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("书签") }
-                }
-            }
-            item(key = "tools-nav-2") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WearFilledTonalButton(rsvp, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("闪读") }
-                    WearFilledTonalButton(
-                        onClick = { model.updatePreferences { it.copy(display = nextDisplay) } },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    ) { Text(displayLabel) }
-                }
-            }
-            item(key = "tools-fontsize") {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    WearFilledTonalButton(
-                        onClick = { model.updatePreferences { it.copy(textSize = it.textSize - 1) } },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        enabled = prefs.textSize > 12
-                    ) { Text("A-") }
-                    Text(
-                        "${prefs.textSize}sp",
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    WearFilledTonalButton(
-                        onClick = { model.updatePreferences { it.copy(textSize = it.textSize + 1) } },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        enabled = prefs.textSize < 26
-                    ) { Text("A+") }
-                }
-            }
-            item(key = "tools-jump") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WearOutlinedButton(
-                        onClick = { jumpTo(0) },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    ) { Text("回到开头", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    WearOutlinedButton(
-                        onClick = { jumpTo((documentLength - 1).coerceAtLeast(0)) },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    ) { Text("跳到末尾", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                }
-            }
-        }
-        return
-    }
-
-    val layoutDirection = LocalLayoutDirection.current
-    val configuration = LocalConfiguration.current
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val bodyHorizontal = RoundLayout.readingHorizontalDp(
-            widthDp = maxWidth.value,
-            heightDp = maxHeight.value,
-            round = configuration.isScreenRound
-        ).dp
-
-        Column(Modifier.fillMaxSize()) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = pad.calculateLeftPadding(layoutDirection),
-                        end = pad.calculateRightPadding(layoutDirection),
-                        top = pad.calculateTopPadding()
-                    ),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                item(key = "tools-title") {
                     Text(
-                        currentChapter.title.ifBlank { open.book.title },
-                        Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                    Text(
-                        "$percent%",
-                        modifier = Modifier.padding(start = 6.dp),
+                        "阅读工具",
+                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                        style = WearMaterialTheme.typography.titleMedium
                     )
                 }
-                WearLinearProgressIndicator(
-                    progress = { (percent / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = bodyHorizontal, vertical = 2.dp)
-                        .pointerInput(prefs.tapMode) {
-                            detectTapGestures { point ->
-                                val direction = ReaderTapInput.direction(
-                                    prefs.tapMode,
-                                    point.x,
-                                    point.y,
-                                    size.width.toFloat(),
-                                    size.height.toFloat()
+                item(key = "tools-chapter") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            currentChapter.title.ifBlank { open.book.title },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            style = WearMaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
+                        )
+                        WearLinearProgressIndicator(
+                            progress = { (percent / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            "$percent% · ${open.book.bookmarks.size} 个书签",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = WearMaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+                item(key = "tools-resume") {
+                    WearButton(
+                        onClick = { setShowTools(false) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("继续阅读") }
+                }
+                item(key = "tools-nav-1") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WearFilledTonalButton(chapters, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("目录") }
+                        WearFilledTonalButton(bookmarks, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("书签") }
+                    }
+                }
+                item(key = "tools-nav-2") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WearFilledTonalButton(rsvp, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("闪读") }
+                        WearFilledTonalButton(
+                            onClick = { model.updatePreferences { it.copy(display = nextDisplay) } },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) { Text(displayLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+                item(key = "tools-toggles") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WearFilledTonalButton(
+                            onClick = { immersive = !immersive },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            colors = if (immersive) {
+                                WearButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
-                                if (direction != 0) scope.launch {
-                                    val delta = direction * scroll.viewportSize
-                                    scroll.scrollTo(
-                                        CrownInput.scrollTarget(scroll.value, scroll.maxValue, delta)
+                            } else {
+                                WearButtonDefaults.filledTonalButtonColors()
+                            }
+                        ) { Text(if (immersive) "沉浸·开" else "沉浸阅读", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        WearFilledTonalButton(
+                            onClick = { model.updatePreferences { it.copy(tapMode = nextTap) } },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) { Text(tapLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+                item(key = "tools-fontsize") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        WearFilledTonalButton(
+                            onClick = { model.updatePreferences { it.copy(textSize = it.textSize - 1) } },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            enabled = prefs.textSize > 12
+                        ) { Text("A-") }
+                        Text(
+                            "${prefs.textSize}sp",
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                            style = WearMaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        WearFilledTonalButton(
+                            onClick = { model.updatePreferences { it.copy(textSize = it.textSize + 1) } },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            enabled = prefs.textSize < 26
+                        ) { Text("A+") }
+                    }
+                }
+                item(key = "tools-jump") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WearOutlinedButton(
+                            onClick = { jumpTo(0) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) { Text("回到开头", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        WearOutlinedButton(
+                            onClick = { jumpTo((documentLength - 1).coerceAtLeast(0)) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) { Text("跳到末尾", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+            }
+        } else {
+            val configuration = LocalConfiguration.current
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val widthDp = maxWidth.value
+                val heightDp = maxHeight.value
+                val round = configuration.isScreenRound
+                val bodyHorizontal = RoundLayout.readingHorizontalDp(widthDp, heightDp, round).dp
+                val topBarHorizontal = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 22f, round).dp
+                val bottomBarHorizontal = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 30f, round).dp
+                val bg = MaterialTheme.colorScheme.background
+
+                Column(Modifier.fillMaxSize()) {
+                    // 贴合圆屏顶部弧线的高效紧凑状态条，仅占约 28dp 高度
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = topBarHorizontal, end = topBarHorizontal, top = 8.dp, bottom = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                currentChapter.title.ifBlank { open.book.title },
+                                Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = WearMaterialTheme.typography.labelSmall
+                            )
+                            Text(
+                                "$percent%",
+                                modifier = Modifier.padding(start = 6.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                style = WearMaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth((percent / 100f).coerceIn(0f, 1f))
+                                    .height(2.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                        }
+                    }
+
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .padding(
+                                    start = bodyHorizontal,
+                                    end = bodyHorizontal,
+                                    top = 2.dp,
+                                    bottom = if (immersive) 18.dp else 2.dp
+                                )
+                                .pointerInput(prefs.tapMode, immersive) {
+                                    detectTapGestures(
+                                        onLongPress = { setShowTools(true) },
+                                        onTap = { point ->
+                                            if (immersive && point.y >= size.height * 0.78f) {
+                                                setShowTools(true)
+                                                return@detectTapGestures
+                                            }
+                                            val direction = ReaderTapInput.direction(
+                                                prefs.tapMode,
+                                                point.x,
+                                                point.y,
+                                                size.width.toFloat(),
+                                                size.height.toFloat()
+                                            )
+                                            if (direction != 0) {
+                                                scope.launch {
+                                                    val step = (scroll.viewportSize * 0.86f).roundToInt().coerceAtLeast(1)
+                                                    val target = CrownInput.scrollTarget(
+                                                        scroll.value,
+                                                        scroll.maxValue,
+                                                        direction * step
+                                                    )
+                                                    scroll.animateScrollTo(target, tween(WatchMotion.DUR_FADE_OUT))
+                                                }
+                                            } else if (immersive || prefs.tapMode == TapMode.OFF) {
+                                                setShowTools(true)
+                                            }
+                                        }
                                     )
+                                }
+                                .semantics { role = Role.Button }
+                                .verticalScroll(scroll)
+                        ) {
+                            Text(
+                                projection.text,
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                onTextLayout = { textLayout = it },
+                                fontSize = prefs.textSize.sp,
+                                lineHeight = (prefs.textSize * prefs.lineSpacing).sp,
+                                fontFamily = family,
+                                fontWeight = FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        // 上下边缘柔和渐变淡出，防止文字在边缘突然被裁切
+                        Box(
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .background(Brush.verticalGradient(listOf(bg, Color.Transparent)))
+                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(12.dp)
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, bg)))
+                        )
+                        ScrollIndicator(
+                            state = scroll,
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        )
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showBookmarkToast,
+                            enter = fadeIn(tween(WatchMotion.DUR_FADE_IN)) + scaleIn(tween(WatchMotion.DUR_FADE_IN), initialScale = 0.9f),
+                            exit = fadeOut(tween(WatchMotion.DUR_FADE_OUT)),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 8.dp)
+                        ) {
+                            Row(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(13.dp),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    "已添书签",
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    style = WearMaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+
+                    if (!immersive) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = bottomBarHorizontal,
+                                    end = bottomBarHorizontal,
+                                    top = 2.dp,
+                                    bottom = 8.dp
+                                ),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            WearFilledTonalButton(
+                                onClick = {
+                                    model.addBookmark(open.book.id, offset)
+                                    if (prefs.haptics) vibration.onFocusStep()
+                                    bookmarkPulseCount++
+                                },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                shape = CircleShape,
+                                colors = WearButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.Star,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = LocalContentColor.current
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("书签", maxLines = 1, style = WearMaterialTheme.typography.labelLarge)
+                                }
+                            }
+                            WearFilledTonalButton(
+                                onClick = { setShowTools(true) },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                shape = CircleShape,
+                                colors = WearButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.Menu,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = LocalContentColor.current
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("工具", maxLines = 1, style = WearMaterialTheme.typography.labelLarge)
                                 }
                             }
                         }
-                        .semantics { role = Role.Button }
-                        .verticalScroll(scroll)
-                ) {
-                    Text(
-                        projection.text,
-                        Modifier.fillMaxWidth(),
-                        onTextLayout = { textLayout = it },
-                        fontSize = prefs.textSize.sp,
-                        lineHeight = (prefs.textSize * prefs.lineSpacing).sp,
-                        fontFamily = family,
-                        fontWeight = FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-                ScrollIndicator(
-                    state = scroll,
-                    modifier = Modifier.align(Alignment.CenterEnd)
-                )
-            }
-
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = pad.calculateLeftPadding(layoutDirection),
-                        end = pad.calculateRightPadding(layoutDirection),
-                        top = 4.dp,
-                        bottom = pad.calculateBottomPadding() + 4.dp
-                    ),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                WearFilledTonalButton(
-                    onClick = { model.addBookmark(open.book.id, offset); model.showMessage("已添加书签") },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    shape = CircleShape,
-                    colors = WearButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                ) {
-                    Text("书签", maxLines = 1, style = WearMaterialTheme.typography.labelLarge)
-                }
-                WearFilledTonalButton(
-                    onClick = { setShowTools(true) },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    shape = CircleShape,
-                    colors = WearButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                ) {
-                    Text("工具", maxLines = 1, style = WearMaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         }

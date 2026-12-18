@@ -83,4 +83,16 @@ class DeviceInputTest {
         assertTrue(body >= 14f)
         assertEquals(20f, RoundLayout.readingHorizontalDp(320f, 240f, round = false), 0f)
     }
+
+    @Test fun listAndArcEdgeInsetsScaleFromRoundGeometry() {
+        val full = RoundLayout.insets(233f, 233f, round = true)
+        val listSide = RoundLayout.listHorizontalDp(233f, 233f, round = true)
+        val topArcSide = RoundLayout.arcEdgeHorizontalDp(233f, 233f, 22f, round = true)
+        val bottomArcSide = RoundLayout.arcEdgeHorizontalDp(233f, 233f, 32f, round = true)
+        assertTrue(listSide in 12f..18f)
+        assertTrue(listSide < full.horizontal)
+        assertTrue(topArcSide > bottomArcSide)
+        assertTrue(bottomArcSide > listSide)
+        assertEquals(16f, RoundLayout.listHorizontalDp(320f, 240f, round = false), 0f)
+    }
 }

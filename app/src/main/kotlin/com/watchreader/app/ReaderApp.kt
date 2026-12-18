@@ -2,15 +2,26 @@ package com.watchreader.app
 
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
@@ -36,15 +48,17 @@ import com.watchreader.core.Book
 import com.watchreader.core.DisplayMode
 import com.watchreader.device.GearVibration
 import com.watchreader.device.LinearmotorHapticOutput
-import com.watchreader.ui.WatchTheme
-import com.watchreader.ui.WatchScaffold
+import com.watchreader.ui.WatchMotion
 import com.watchreader.ui.WatchOverlay
+import com.watchreader.ui.WatchScaffold
+import com.watchreader.ui.WatchTheme
 import com.watchreader.ui.swipeBack
 import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.Button as WearButton
 import androidx.wear.compose.material3.ButtonDefaults as WearButtonDefaults
 import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
+import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 
 @Composable
 fun ReaderApp(
@@ -142,121 +156,188 @@ fun ReaderApp(
                 )
         ) {
             WatchScaffold { pad ->
-                when (page) {
-                    ReaderPage.SHELF -> Shelf(
-                        books = state.books,
-                        days = state.days,
-                        importing = progress,
-                        hapticsEnabled = state.preferences.haptics,
-                        crown = pageCrown,
-                        focusCrown = pageFocusCrown,
-                        vibration = vibration,
-                        pad = pad,
-                        import = onImport,
-                        search = { page = ReaderPage.SEARCH },
-                        settings = { page = ReaderPage.SETTINGS },
-                        transfer = { page = ReaderPage.TRANSFER },
-                        backup = onBackup,
-                        restore = onRestore,
-                        open = { book -> requestOpenBook(book, null) },
-                        delete = { pendingDelete = it },
-                        sortMode = state.preferences.sort,
-                        state = shelfListState
-                    )
-                    ReaderPage.READER -> opened?.takeIf { it.book.id == selectedBookId }?.let { current ->
-                        Reader(
-                            open = current.copy(book = state.books.firstOrNull { it.id == current.book.id } ?: current.book),
-                            prefs = state.preferences,
+                AnimatedContent(
+                    targetState = page,
+                    transitionSpec = {
+                        val forward = pageDepth(targetState) >= pageDepth(initialState)
+                        if (forward) {
+                            (fadeIn(tween(WatchMotion.DUR_FADE_IN)) +
+                                slideInHorizontally(tween(WatchMotion.DUR_PAGE_ENTER)) { it / 4 } +
+                                scaleIn(tween(WatchMotion.DUR_PAGE_ENTER), initialScale = 0.94f)) togetherWith
+                                (fadeOut(tween(WatchMotion.DUR_FADE_OUT)) +
+                                    scaleOut(tween(WatchMotion.DUR_FADE_OUT), targetScale = 0.95f))
+                        } else {
+                            (fadeIn(tween(WatchMotion.DUR_FADE_IN)) +
+                                scaleIn(tween(WatchMotion.DUR_PAGE_ENTER), initialScale = 0.94f)) togetherWith
+                                (fadeOut(tween(WatchMotion.DUR_FADE_OUT)) +
+                                    slideOutHorizontally(tween(WatchMotion.DUR_FADE_OUT)) { it / 3 })
+                        }
+                    },
+                    label = "page-transition"
+                ) { activePage ->
+                    when (activePage) {
+                        ReaderPage.SHELF -> Shelf(
+                            books = state.books,
+                            days = state.days,
+                            importing = progress,
+                            hapticsEnabled = state.preferences.haptics,
                             crown = pageCrown,
+                            focusCrown = pageFocusCrown,
                             vibration = vibration,
-                            model = model,
                             pad = pad,
-                            requestedOffset = requestedOffset.takeIf { it >= 0 },
-                            onPositionChange = { requestedOffset = it },
-                            showTools = readerTools,
-                            setShowTools = { readerTools = it },
-                            chapters = { readerTools = false; page = ReaderPage.CHAPTERS },
-                            bookmarks = { readerTools = false; page = ReaderPage.BOOKMARKS },
-                            rsvp = { readerTools = false; page = ReaderPage.RSVP }
+                            import = onImport,
+                            search = { page = ReaderPage.SEARCH },
+                            settings = { page = ReaderPage.SETTINGS },
+                            transfer = { page = ReaderPage.TRANSFER },
+                            backup = onBackup,
+                            restore = onRestore,
+                            open = { book -> requestOpenBook(book, null) },
+                            delete = { pendingDelete = it },
+                            sortMode = state.preferences.sort,
+                            state = shelfListState
                         )
-                    } ?: Empty("正在打开…")
-                    ReaderPage.SEARCH -> Search(query, { query = it; model.search(it) }, search, state.books, state.preferences.haptics, pageCrown, vibration, requestOpenBook, pad)
-                    ReaderPage.SETTINGS -> Settings(state.preferences, model, state.preferences.haptics, pageCrown, vibration, pad, onBackup, onRestore)
-                    ReaderPage.CHAPTERS -> opened?.let { current -> ChapterScreen(current.copy(book = state.books.firstOrNull { b -> b.id == current.book.id } ?: current.book), requestedOffset.takeIf { it >= 0 } ?: current.book.progress, { offset -> requestedOffset = offset; page = ReaderPage.READER }, pageCrown, state.preferences.haptics, vibration, pad) }
-                    ReaderPage.BOOKMARKS -> opened?.let { current ->
-                        BookmarkScreen(
-                            open = current.copy(book = state.books.firstOrNull { b -> b.id == current.book.id } ?: current.book),
-                            select = { offset -> requestedOffset = offset; page = ReaderPage.READER },
+                        ReaderPage.READER -> opened?.takeIf { it.book.id == selectedBookId }?.let { current ->
+                            Reader(
+                                open = current.copy(book = state.books.firstOrNull { it.id == current.book.id } ?: current.book),
+                                prefs = state.preferences,
+                                crown = pageCrown,
+                                vibration = vibration,
+                                model = model,
+                                pad = pad,
+                                requestedOffset = requestedOffset.takeIf { it >= 0 },
+                                onPositionChange = { requestedOffset = it },
+                                showTools = readerTools,
+                                setShowTools = { readerTools = it },
+                                chapters = { readerTools = false; page = ReaderPage.CHAPTERS },
+                                bookmarks = { readerTools = false; page = ReaderPage.BOOKMARKS },
+                                rsvp = { readerTools = false; page = ReaderPage.RSVP }
+                            )
+                        } ?: Empty("正在打开…")
+                        ReaderPage.SEARCH -> Search(query, { query = it; model.search(it) }, search, state.books, state.preferences.haptics, pageCrown, vibration, requestOpenBook, pad)
+                        ReaderPage.SETTINGS -> Settings(state.preferences, model, state.preferences.haptics, pageCrown, vibration, pad, onBackup, onRestore)
+                        ReaderPage.CHAPTERS -> opened?.let { current -> ChapterScreen(current.copy(book = state.books.firstOrNull { b -> b.id == current.book.id } ?: current.book), requestedOffset.takeIf { it >= 0 } ?: current.book.progress, { offset -> requestedOffset = offset; page = ReaderPage.READER }, pageCrown, state.preferences.haptics, vibration, pad) }
+                        ReaderPage.BOOKMARKS -> opened?.let { current ->
+                            BookmarkScreen(
+                                open = current.copy(book = state.books.firstOrNull { b -> b.id == current.book.id } ?: current.book),
+                                select = { offset -> requestedOffset = offset; page = ReaderPage.READER },
+                                crown = pageCrown,
+                                hapticsEnabled = state.preferences.haptics,
+                                vibration = vibration,
+                                pad = pad,
+                                onDelete = { bookmarkId -> model.removeBookmark(current.book.id, bookmarkId) }
+                            )
+                        }
+                        ReaderPage.RSVP -> opened?.let {
+                            RsvpScreen(
+                                open = it.copy(book = (state.books.firstOrNull { b -> b.id == it.book.id } ?: it.book).let { book -> book.copy(progress = requestedOffset.takeIf { offset -> offset >= 0 } ?: book.progress) }),
+                                prefs = state.preferences,
+                                crown = pageCrown,
+                                vibration = vibration,
+                                pad = pad,
+                                onBack = handleBack,
+                                active = !overlayVisible,
+                                onRateChange = { nextRate -> model.updatePreferences { pref -> pref.copy(readingSpeed = nextRate) } }
+                            )
+                        }
+                        ReaderPage.TRANSFER -> TransferScreen(
+                            model = model,
                             crown = pageCrown,
+                            focusCrown = pageFocusCrown,
                             hapticsEnabled = state.preferences.haptics,
                             vibration = vibration,
                             pad = pad,
-                            onDelete = { bookmarkId -> model.removeBookmark(current.book.id, bookmarkId) }
+                            onBack = handleBack
                         )
                     }
-                    ReaderPage.RSVP -> opened?.let { RsvpScreen(it.copy(book = (state.books.firstOrNull { b -> b.id == it.book.id } ?: it.book).let { book -> book.copy(progress = requestedOffset.takeIf { offset -> offset >= 0 } ?: book.progress) }), state.preferences, pageCrown, vibration, pad, onBack = handleBack, active = !overlayVisible) }
-                    ReaderPage.TRANSFER -> TransferScreen(
-                        model = model,
-                        crown = pageCrown,
-                        focusCrown = pageFocusCrown,
-                        hapticsEnabled = state.preferences.haptics,
-                        vibration = vibration,
-                        pad = pad,
-                        onBack = handleBack
-                    )
                 }
             }
         }
-        when {
-            progress.active -> WatchOverlay("正在导入", crown, state.preferences.haptics, vibration) {
-                item { Text(progress.label, Modifier.fillMaxWidth(), maxLines = 3, overflow = TextOverflow.Ellipsis) }
-                item {
-                    if (progress.total > 0) LinearProgressIndicator({ progress.done.toFloat() / progress.total }, Modifier.fillMaxWidth())
-                    else CircularProgressIndicator(Modifier.size(24.dp))
-                }
-            }
-            message != null -> WatchOverlay("提示", crown, state.preferences.haptics, vibration, model::clearMessage) {
-                item { Text(message.orEmpty(), Modifier.fillMaxWidth()) }
-                item { WearButton(model::clearMessage, Modifier.fillMaxWidth()) { Text("知道了") } }
-            }
-            pendingDelete != null -> {
-                val book = pendingDelete!!
-                WatchOverlay("删除书籍", crown, state.preferences.haptics, vibration, { pendingDelete = null }) {
-                    item { Text("将删除《${book.title}》以及进度和书签。", Modifier.fillMaxWidth()) }
+        AnimatedVisibility(
+            visible = overlayVisible,
+            enter = fadeIn(tween(WatchMotion.DUR_FADE_IN)) + scaleIn(tween(WatchMotion.DUR_CONTENT_CHANGE), initialScale = 0.95f),
+            exit = fadeOut(tween(WatchMotion.DUR_FADE_OUT)) + scaleOut(tween(WatchMotion.DUR_CONTENT_EXIT), targetScale = 0.95f)
+        ) {
+            when {
+                progress.active -> WatchOverlay("正在导入", crown, state.preferences.haptics, vibration) {
                     item {
-                        WearButton(
-                            onClick = { pendingDelete = null; model.delete(book) },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = WearButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError
-                            )
-                        ) { Text("删除") }
+                        OverlayCard(progress.label)
                     }
-                    item { WearFilledTonalButton({ pendingDelete = null }, Modifier.fillMaxWidth()) { Text("取消") } }
+                    item {
+                        if (progress.total > 0) LinearProgressIndicator({ progress.done.toFloat() / progress.total }, Modifier.fillMaxWidth())
+                        else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(26.dp)) }
+                    }
                 }
-            }
-            restore != null -> {
-                val preview = restore!!
-                WatchOverlay("恢复备份", crown, state.preferences.haptics, vibration, model::cancelRestore) {
-                    item { Text("包含 ${preview.state.books.size} 本书，${preview.duplicateIds.size} 本将合并现有记录。", Modifier.fillMaxWidth()) }
-                    item { WearButton({ model.confirmRestore(true) }, Modifier.fillMaxWidth()) { Text("恢复书籍和设置") } }
-                    item { WearFilledTonalButton({ model.confirmRestore(false) }, Modifier.fillMaxWidth()) { Text("只恢复书籍") } }
-                    item { WearFilledTonalButton(model::cancelRestore, Modifier.fillMaxWidth()) { Text("取消") } }
+                message != null -> WatchOverlay("提示", crown, state.preferences.haptics, vibration, model::clearMessage) {
+                    item { OverlayCard(message.orEmpty()) }
+                    item { WearButton(model::clearMessage, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("知道了") } }
+                }
+                pendingDelete != null -> {
+                    val book = pendingDelete!!
+                    WatchOverlay(
+                        title = "删除书籍",
+                        crown = crown,
+                        hapticsEnabled = state.preferences.haptics,
+                        vibration = vibration,
+                        onDismiss = { pendingDelete = null },
+                        accentColor = MaterialTheme.colorScheme.error
+                    ) {
+                        item { OverlayCard("将删除《${book.title}》以及阅读进度和全部书签。") }
+                        item {
+                            WearButton(
+                                onClick = { pendingDelete = null; model.delete(book) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                colors = WearButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError
+                                )
+                            ) { Text("确认删除") }
+                        }
+                        item { WearFilledTonalButton({ pendingDelete = null }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("取消") } }
+                    }
+                }
+                restore != null -> {
+                    val preview = restore!!
+                    WatchOverlay("恢复备份", crown, state.preferences.haptics, vibration, model::cancelRestore) {
+                        item { OverlayCard("包含 ${preview.state.books.size} 本书，其中 ${preview.duplicateIds.size} 本将合并现有记录。") }
+                        item { WearButton({ model.confirmRestore(true) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("恢复书籍和设置") } }
+                        item { WearFilledTonalButton({ model.confirmRestore(false) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("只恢复书籍") } }
+                        item { WearFilledTonalButton(model::cancelRestore, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("取消") } }
+                    }
                 }
             }
         }
     }
 }
 
+private fun pageDepth(page: ReaderPage): Int = when (page) {
+    ReaderPage.SHELF -> 0
+    ReaderPage.SEARCH, ReaderPage.SETTINGS, ReaderPage.TRANSFER, ReaderPage.READER -> 1
+    ReaderPage.CHAPTERS, ReaderPage.BOOKMARKS, ReaderPage.RSVP -> 2
+}
+
+@Composable
+private fun OverlayCard(text: String) {
+    Text(
+        text = text,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        style = WearMaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        textAlign = TextAlign.Center
+    )
+}
+
 @Composable private fun Empty(title: String, subtitle: String = "") {
     Column(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
     ) {
-        Text("阅读", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        if (subtitle.isNotBlank()) Text(subtitle, textAlign = TextAlign.Center)
+        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+        Text(title, style = WearMaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+        if (subtitle.isNotBlank()) Text(subtitle, style = WearMaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

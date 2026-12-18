@@ -3,18 +3,24 @@ package com.watchreader.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -33,10 +39,13 @@ fun WatchOverlay(
     hapticsEnabled: Boolean,
     vibration: GearVibration,
     onDismiss: (() -> Unit)? = null,
+    accentColor: Color? = null,
     content: ScalingLazyListScope.() -> Unit
 ) {
     val currentDismiss by rememberUpdatedState(onDismiss)
-    val layoutDirection = LocalLayoutDirection.current
+    val metrics = rememberRoundMetrics()
+    val horizontalPad = metrics.listHorizontalDp.dp
+    val titleColor = accentColor ?: MaterialTheme.colorScheme.primary
     BackHandler { currentDismiss?.invoke() }
     Box(
         Modifier.fillMaxSize()
@@ -44,7 +53,7 @@ fun WatchOverlay(
                 paneTitle = title
                 isTraversalGroup = true
             }
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
             .swipeBack(
                 enabled = onDismiss != null,
                 navigationKey = title,
@@ -58,21 +67,35 @@ fun WatchOverlay(
                 hapticsEnabled = hapticsEnabled,
                 vibration = vibration,
                 modifier = Modifier.fillMaxSize(),
+                showEdgeFade = true,
                 contentPadding = PaddingValues(
-                    start = pad.calculateLeftPadding(layoutDirection),
-                    end = pad.calculateRightPadding(layoutDirection),
-                    top = pad.calculateTopPadding() + 8.dp,
-                    bottom = pad.calculateBottomPadding() + 8.dp
+                    start = horizontalPad,
+                    end = horizontalPad,
+                    top = (pad.calculateTopPadding() - 12.dp).coerceAtLeast(24.dp),
+                    bottom = (pad.calculateBottomPadding() - 12.dp).coerceAtLeast(28.dp)
                 )
             ) {
-                item {
-                    Text(
-                        title,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        style = WearMaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center
-                    )
+                item(key = "overlay-title") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(titleColor)
+                        )
+                        Text(
+                            title,
+                            color = titleColor,
+                            style = WearMaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
                 content()
             }

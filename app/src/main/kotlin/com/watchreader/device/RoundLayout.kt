@@ -24,6 +24,26 @@ object RoundLayout {
         return (insets(widthDp, heightDp, round).horizontal * 0.62f).coerceAtLeast(14f)
     }
 
+    /**
+     * 滚屏列表在表盘赤道区域展示，上下弧边已由 ScalingLazyColumn 与列表内边距避让，
+     * 使用中等内收边距释放中间区域宽度。
+     */
+    fun listHorizontalDp(widthDp: Float, heightDp: Float, round: Boolean = true): Float {
+        if (!round) return 16f
+        return (insets(widthDp, heightDp, round).horizontal * 0.54f).coerceIn(12f, 18f)
+    }
+
+    /**
+     * 贴近顶部或底部圆弧的窄条控件水平内收边距，按该垂直偏移处弦长计算，避免裁切。
+     */
+    fun arcEdgeHorizontalDp(widthDp: Float, heightDp: Float, edgeOffsetDp: Float, round: Boolean = true): Float {
+        if (!round) return 20f
+        val radius = min(widthDp, heightDp) / 2f
+        val y = edgeOffsetDp.coerceIn(0f, heightDp / 2f)
+        val chord = chordWidth(widthDp, heightDp, radius, y)
+        return (((widthDp - chord) / 2f) + 6f).coerceIn(14f, widthDp * 0.3f)
+    }
+
     private fun chordWidth(width: Float, height: Float, radius: Float, y: Float): Float {
         val distance = abs(y - height / 2f)
         if (distance >= radius) return 0f

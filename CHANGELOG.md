@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Improved
+- Deepen round-watch UI/UX adaptation: introduce `RoundLayout.listHorizontalDp` and `arcEdgeHorizontalDp` so scrollable lists and curved-edge bars fit the watch equator and chord geometry without wasting center width.
+- Maximize the reader text viewport by slimming the top status strip and bottom dock to the round bezels, adding top/bottom fading edges, smooth 86%-viewport anchor scrolling, non-blocking bookmark toast feedback, an immersive reading toggle, and animated tools switching.
+- Add hierarchical `AnimatedContent` page transitions, `AnimatedVisibility` modal overlays, scaled rounded-edge swipe-back dismissal, and edge fade overlays on `CrownScalingList`.
+- Refine Shelf, RSVP, Search, Settings, Chapter, Bookmark, and Transfer screens with format-tinted badges, tabular numerals, ORP focal framing with persistent WPM rate updates, keyword-highlighted search pills, live typography preview, chapter index/percent progress, swipe-to-delete bookmarks, and enlarged QR framing.
+
 ### Fixed
 - Fix empty-shelf crown focus ring visibility by applying distinct tonal/primary container styling and pill-hugging borders, add a live crown focus cue, and unlock `AutoCenteringParams(itemIndex = 0)` so populated shelf crown rotation can scroll back to the top header while preserving shelf scroll position across navigation.
 - Match today's date when computing daily reading minutes and wire reading-session duration recording from the reader screen.
