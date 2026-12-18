@@ -4,10 +4,19 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import com.watchreader.core.Book
+import com.watchreader.core.Bookmark
 import com.watchreader.core.DailyReading
+import com.watchreader.core.DisplayMode
+import com.watchreader.core.FontMode
 import com.watchreader.core.LibraryState
+import com.watchreader.core.Preferences
+import com.watchreader.core.SortMode
 import com.watchreader.core.StateCodec
+import com.watchreader.core.TapMode
+import com.watchreader.core.TextAlignMode
 import com.watchreader.text.DocumentBuilder
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -342,6 +351,374 @@ class BackupManagerTest {
         }
     }
 
+    @Test fun exportAndRestoreRoundTripsNightRedTypographyFlagsAndBookmarkNotes() = runBlocking {
+        val sourceRoot = temporary.newFolder()
+        val sourceStore = libraryStore(sourceRoot)
+        val sourceManager = BackupManager(sourceRoot, sourceStore)
+        val sourceBytes = "第一章 海风\n灯塔微光".toByteArray(Charsets.UTF_8)
+        val fingerprint = sha256(sourceBytes)
+        val bookDir = File(sourceRoot, "books/book-rich").apply { assertTrue(mkdirs()) }
+        val index = DocumentBuilder.write("第一章 海风\n灯塔微光", bookDir)
+        File(bookDir, "source.bin").writeBytes(sourceBytes)
+        File(bookDir, "source.sha256").writeText(fingerprint)
+
+        val expectedPrefs = Preferences(
+            display = DisplayMode.NIGHT_RED,
+            font = FontMode.SERIF,
+            textSize = 21,
+            lineSpacing = 1.6f,
+            cleanTypography = true,
+            keepScreenOn = false,
+            haptics = true,
+            tapMode = TapMode.VERTICAL,
+            sort = SortMode.TITLE,
+            readingSpeed = 340,
+            autoAdvance = true,
+            textAlign = TextAlignMode.JUSTIFY,
+            letterSpacingEm = 0.06f,
+            enhancedClean = true,
+            dailyGoalMinutes = 45,
+            autoScrollSpeed = 60
+        )
+        val expectedBook = Book(
+            id = "book-rich",
+            title = "潮声夜读",
+            author = "林海",
+            format = "TXT",
+            fingerprint = fingerprint,
+            bytes = sourceBytes.size.toLong(),
+            characters = index.length,
+            chapters = index.chapters.size,
+            progress = 4,
+            bookmarks = listOf(
+                Bookmark(id = "bm-1", offset = 2, label = "海风", createdAt = 1000L, note = "夜读批注内容")
+            ),
+            sourceName = "tide.txt",
+            pinned = true,
+            finished = true
+        )
+        sourceStore.replace(LibraryState(books = listOf(expectedBook), preferences = expectedPrefs))
+
+        val exported = ByteArrayOutputStream()
+        sourceManager.export(exported)
+
+        val targetRoot = temporary.newFolder()
+        val targetStore = libraryStore(targetRoot)
+        val targetManager = BackupManager(targetRoot, targetStore)
+        val preview = targetManager.preview(ByteArrayInputStream(exported.toByteArray()))
+        assertEquals(expectedPrefs, preview.state.preferences)
+        assertEquals(1, targetManager.restore(preview, keepSettings = true))
+
+        val restored = targetStore.state.first()
+        assertEquals(expectedPrefs, restored.preferences)
+        val restoredBook = restored.books.single()
+        assertTrue(restoredBook.pinned)
+        assertTrue(restoredBook.finished)
+        assertEquals("夜读批注内容", restoredBook.bookmarks.single().note)
+    }
+
+    @Test fun previewAndRestoreAcceptLegacyV1JsonWithoutNewOptionalFields() = runBlocking {
+        val root = temporary.newFolder()
+        val store = libraryStore(root)
+        val manager = BackupManager(root, store)
+        val body = "legacy"
+        val legacyJson = JSONObject().apply {
+            put("version", 1)
+            put("lastBookId", JSONObject.NULL)
+            put("preferences", JSONObject().apply {
+                put("display", "DARK")
+                put("font", "MONO")
+                put("textSize", 18)
+                put("lineSpacing", 1.4)
+                put("cleanTypography", true)
+                put("keepScreenOn", true)
+                put("haptics", false)
+                put("tapMode", "LEFT_RIGHT")
+                put("sort", "RECENT")
+                put("readingSpeed", 280)
+                put("autoAdvance", false)
+            })
+            put("days", JSONArray())
+            put("books", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("id", "legacy-1")
+                    put("title", "Legacy Book")
+                    put("author", "Author")
+                    put("format", "TXT")
+                    put("fingerprint", "")
+                    put("bytes", body.length)
+                    put("characters", body.length)
+                    put("chapters", 1)
+                    put("progress", 0)
+                    put("addedAt", 100L)
+                    put("openedAt", 100L)
+                    put("bookmarks", JSONArray().apply {
+                        put(JSONObject().apply {
+                            put("id", "bm-legacy")
+                            put("offset", 1)
+                            put("label", "Mark")
+                            put("createdAt", 200L)
+                        })
+                    })
+                })
+            })
+        }.toString()
+
+        val preview = manager.preview(
+            backup(
+                "state.json" to legacyJson,
+                "books/legacy-1/body.txt" to body,
+                "books/legacy-1/index.json" to backupIndex(body.length)
+            )
+        )
+        assertEquals(1, manager.restore(preview, keepSettings = true))
+        val restored = store.state.first()
+        assertEquals(DisplayMode.DARK, restored.preferences.display)
+        assertEquals(TextAlignMode.START, restored.preferences.textAlign)
+        assertEquals(0f, restored.preferences.letterSpacingEm, 0.0001f)
+        assertFalse(restored.preferences.enhancedClean)
+        assertEquals(15, restored.preferences.dailyGoalMinutes)
+        assertEquals(36, restored.preferences.autoScrollSpeed)
+        val restoredBook = restored.books.single()
+        assertFalse(restoredBook.pinned)
+        assertFalse(restoredBook.finished)
+        assertEquals("", restoredBook.bookmarks.single().note)
+    }
+
+    @Test fun previewRejectsInvalidNewOptionalFieldsStrictly() = runBlocking {
+        val manager = manager()
+        val baseState = LibraryState(
+            books = listOf(
+                Book(
+                    id = "book-1",
+                    title = "Book",
+                    format = "TXT",
+                    bytes = 4,
+                    characters = 4,
+                    chapters = 1,
+                    bookmarks = listOf(Bookmark(id = "bm-1", offset = 1, label = "L", createdAt = 1L, note = "n"))
+                )
+            )
+        )
+        val validJson = StateCodec.encode(baseState)
+        val cases: List<(JSONObject) -> Unit> = listOf(
+            { root -> root.getJSONObject("preferences").put("textAlign", "CENTER") },
+            { root -> root.getJSONObject("preferences").put("letterSpacingEm", 0.5) },
+            { root -> root.getJSONObject("preferences").put("enhancedClean", "yes") },
+            { root -> root.getJSONObject("preferences").put("dailyGoalMinutes", 999) },
+            { root -> root.getJSONObject("preferences").put("autoScrollSpeed", 5) },
+            { root -> root.getJSONArray("books").getJSONObject(0).put("pinned", "true") },
+            { root -> root.getJSONArray("books").getJSONObject(0).put("finished", 1) },
+            { root -> root.getJSONArray("books").getJSONObject(0).getJSONArray("bookmarks").getJSONObject(0).put("note", 42) }
+        )
+
+        cases.forEachIndexed { idx, mutate ->
+            val mutated = JSONObject(validJson).also(mutate).toString()
+            try {
+                manager.preview(
+                    backup(
+                        "state.json" to mutated,
+                        "books/book-1/body.txt" to "body",
+                        "books/book-1/index.json" to backupIndex(4)
+                    )
+                )
+                fail("case $idx must be rejected strictly")
+            } catch (error: IllegalArgumentException) {
+                assertFalse(error.message.isNullOrBlank())
+            }
+        }
+    }
+
+    @Test fun previewRejectsPathTraversalEntriesAndCorruptZip() = runBlocking {
+        val root = temporary.newFolder()
+        val manager = manager(root)
+        val state = LibraryState(books = listOf(Book("book-1", "Book", format = "TXT", bytes = 4, characters = 4, chapters = 1)))
+
+        listOf("../evil.txt", "books/book-1/../../evil.txt").forEach { unsafeEntry ->
+            try {
+                manager.preview(
+                    backup(
+                        "state.json" to StateCodec.encode(state),
+                        "books/book-1/body.txt" to "body",
+                        "books/book-1/index.json" to backupIndex(4),
+                        unsafeEntry to "evil"
+                    )
+                )
+                fail("unsafe entry $unsafeEntry must be rejected")
+            } catch (error: IllegalArgumentException) {
+                assertFalse(error.message.isNullOrBlank())
+            }
+        }
+
+        try {
+            manager.preview(ByteArrayInputStream("not-a-zip".toByteArray()))
+            fail("corrupt zip must be rejected")
+        } catch (error: IllegalArgumentException) {
+            assertFalse(error.message.isNullOrBlank())
+        }
+        assertTrue(File(root, ".pending").listFiles().isNullOrEmpty())
+    }
+
+    @Test fun previewAndRestoreRejectWhenAvailableSpaceIsInsufficientAndCleanUp() = runBlocking {
+        val existingRoot = temporary.newFolder()
+        val nestedNonExistent = File(existingRoot, "nested/not/created/yet/library")
+        assertTrue(
+            "availableBytes should walk up to existing parent directory",
+            BackupArchive.availableBytes(nestedNonExistent) > 0L
+        )
+
+        val root = temporary.newFolder()
+        val store = libraryStore(root)
+        val state = LibraryState(books = listOf(Book("book-1", "Book", format = "TXT", bytes = 4, characters = 4, chapters = 1)))
+        val archiveBytes = backup(
+            "state.json" to StateCodec.encode(state),
+            "books/book-1/body.txt" to "body",
+            "books/book-1/index.json" to backupIndex(4)
+        ).readBytes()
+
+        val lowSpaceManager = BackupManager(root, store) { 1024L }
+        try {
+            lowSpaceManager.preview(ByteArrayInputStream(archiveBytes))
+            fail("preview must fail when available bytes are below reserve")
+        } catch (error: IllegalArgumentException) {
+            assertFalse(error.message.isNullOrBlank())
+        }
+        assertTrue(File(root, ".pending").listFiles().isNullOrEmpty())
+
+        var available = 128L * 1024 * 1024
+        val dynamicManager = BackupManager(root, store) { available }
+        val preview = dynamicManager.preview(ByteArrayInputStream(archiveBytes))
+        available = 1024L
+        try {
+            dynamicManager.restore(preview, keepSettings = false)
+            fail("restore must fail when available bytes drop below reserve")
+        } catch (error: IllegalArgumentException) {
+            assertFalse(error.message.isNullOrBlank())
+        } finally {
+            dynamicManager.discard(preview)
+        }
+        assertFalse(File(root, "books/book-1").exists())
+        assertTrue(File(root, ".pending").listFiles().isNullOrEmpty())
+    }
+
+    @Test fun restoreMergesLargeLibraryWithDuplicatesAndCapsDaysAndPreservesExistingProgress() = runBlocking {
+        val root = temporary.newFolder()
+        val store = libraryStore(root)
+        val manager = BackupManager(root, store)
+
+        val dupBody = "重复书籍正文"
+        val dupBytes = dupBody.toByteArray(Charsets.UTF_8)
+        val dupHash = sha256(dupBytes)
+        val dupDir = File(root, "books/dup-local").apply { assertTrue(mkdirs()) }
+        val dupIdx = DocumentBuilder.write(dupBody, dupDir)
+        File(dupDir, "source.bin").writeBytes(dupBytes)
+        File(dupDir, "source.sha256").writeText(dupHash)
+        val dupBook = Book(
+            id = "dup-local",
+            title = "Local Dup",
+            format = "TXT",
+            fingerprint = dupHash,
+            bytes = dupBytes.size.toLong(),
+            characters = dupIdx.length,
+            chapters = dupIdx.chapters.size,
+            progress = 3
+        )
+
+        val collisionLocalBody = "本地碰撞书"
+        val collisionLocalBytes = collisionLocalBody.toByteArray(Charsets.UTF_8)
+        val collisionLocalHash = sha256(collisionLocalBytes)
+        val collisionLocalDir = File(root, "books/shared-id").apply { assertTrue(mkdirs()) }
+        val collisionLocalIdx = DocumentBuilder.write(collisionLocalBody, collisionLocalDir)
+        File(collisionLocalDir, "source.bin").writeBytes(collisionLocalBytes)
+        File(collisionLocalDir, "source.sha256").writeText(collisionLocalHash)
+        val collisionLocal = Book(
+            id = "shared-id",
+            title = "Collision Local",
+            format = "TXT",
+            fingerprint = collisionLocalHash,
+            bytes = collisionLocalBytes.size.toLong(),
+            characters = collisionLocalIdx.length,
+            chapters = collisionLocalIdx.chapters.size,
+            progress = 2
+        )
+
+        store.replace(
+            LibraryState(
+                books = listOf(dupBook, collisionLocal),
+                days = listOf(DailyReading("2026-01-01", 60))
+            )
+        )
+
+        val incomingEntries = mutableListOf<Pair<String, String>>()
+        val incomingBooks = mutableListOf<Book>()
+        incomingBooks += dupBook.copy(id = "dup-in-backup", progress = 0)
+        incomingEntries += "books/dup-in-backup/body.txt" to dupBody
+        incomingEntries += "books/dup-in-backup/index.json" to validIndexText(dupBody)
+        incomingEntries += "books/dup-in-backup/source.sha256" to dupHash
+        incomingEntries += "books/dup-in-backup/source.bin" to dupBody
+
+        val collisionIncomingBody = "备份碰撞新书"
+        val collisionIncomingHash = sha256(collisionIncomingBody.toByteArray(Charsets.UTF_8))
+        incomingBooks += Book(
+            id = "shared-id",
+            title = "Collision Incoming",
+            format = "TXT",
+            fingerprint = collisionIncomingHash,
+            bytes = collisionIncomingBody.toByteArray(Charsets.UTF_8).size.toLong(),
+            characters = collisionIncomingBody.length,
+            chapters = 1
+        )
+        incomingEntries += "books/shared-id/body.txt" to collisionIncomingBody
+        incomingEntries += "books/shared-id/index.json" to validIndexText(collisionIncomingBody)
+        incomingEntries += "books/shared-id/source.sha256" to collisionIncomingHash
+        incomingEntries += "books/shared-id/source.bin" to collisionIncomingBody
+
+        repeat(15) { i ->
+            val id = "batch-$i"
+            val text = "Batch book content #$i"
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            val hash = sha256(bytes)
+            incomingBooks += Book(
+                id = id,
+                title = "Batch $i",
+                format = "TXT",
+                fingerprint = hash,
+                bytes = bytes.size.toLong(),
+                characters = text.length,
+                chapters = 1
+            )
+            incomingEntries += "books/$id/body.txt" to text
+            incomingEntries += "books/$id/index.json" to backupIndex(text.length)
+            incomingEntries += "books/$id/source.sha256" to hash
+            incomingEntries += "books/$id/source.bin" to text
+        }
+
+        val days = (1..90).map { d ->
+            val month = ((d - 1) / 28) + 2
+            val dayOfMonth = ((d - 1) % 28) + 1
+            DailyReading("2026-%02d-%02d".format(month, dayOfMonth), 100L)
+        }
+        val incomingState = LibraryState(books = incomingBooks, days = days)
+        val preview = manager.preview(
+            backup(*((listOf("state.json" to StateCodec.encode(incomingState)) + incomingEntries).toTypedArray()))
+        )
+
+        val restoredCount = manager.restore(preview, keepSettings = false)
+        assertEquals(16, restoredCount)
+
+        val finalState = store.state.first()
+        assertEquals(18, finalState.books.size)
+        assertEquals(3, finalState.books.first { it.id == "dup-local" }.progress)
+        assertEquals(2, finalState.books.first { it.id == "shared-id" }.progress)
+        val renamedCollision = finalState.books.first { it.title == "Collision Incoming" }
+        assertTrue(renamedCollision.id != "shared-id")
+        assertTrue(File(root, "books/${renamedCollision.id}/body.txt").isFile)
+        assertEquals(90, finalState.days.size)
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
     private fun manager(root: File = temporary.newFolder()): BackupManager {
         return BackupManager(root, libraryStore(root))
     }
@@ -354,6 +731,12 @@ class BackupManagerTest {
             override fun getFilesDir(): File = files
         }
         return LibraryStore(context)
+    }
+
+    private fun validIndexText(body: String): String {
+        val dir = temporary.newFolder()
+        DocumentBuilder.write(body, dir)
+        return File(dir, "index.json").readText()
     }
 
     private fun backupIndex(length: Int): String = buildString {

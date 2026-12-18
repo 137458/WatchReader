@@ -6,17 +6,26 @@ import androidx.lifecycle.LifecycleRegistry
 import com.watchreader.app.ForegroundTransferBinding
 import com.watchreader.library.BookStorage
 import com.watchreader.transfer.HttpTransferServer
+import com.watchreader.transfer.TransferBookSummary
+import com.watchreader.transfer.TransferLibraryOps
 import com.watchreader.transfer.TransferState
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.URI
 import java.net.Socket
 import java.net.InetSocketAddress
 import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 class HttpTransferServerTest {
@@ -244,6 +253,200 @@ class HttpTransferServerTest {
         } finally {
             server.stop()
         }
+    }
+
+    @Test
+    fun apiBooksEndpointsEnforceTokenAndSupportListDownloadDeleteAndSecurity() {
+        val booksDir = temporaryFolder.newFolder("books-src")
+        val file1Bytes = "EPUB_BINARY_\u0000\u0001_CONTENT".toByteArray(Charsets.ISO_8859_1)
+        val file1 = File(booksDir, "b1.epub").apply { writeBytes(file1Bytes) }
+        val file2 = File(booksDir, "b2.txt").apply { writeText("第二本书内容") }
+
+        val bookList = CopyOnWriteArrayList(
+            listOf(
+                TransferBookSummary("book_1", "书名\"一\"", "作者甲", "EPUB", file1Bytes.size.toLong(), 42, true, false),
+                TransferBookSummary("book-2", "第二本", "作者乙", "TXT", file2.length(), 100, false, true)
+            )
+        )
+        val openCalls = CopyOnWriteArrayList<String>()
+        val ops = object : TransferLibraryOps {
+            override fun listBooks(): List<TransferBookSummary> = bookList.toList()
+            override fun openBookSource(bookId: String): Pair<String, File>? {
+                openCalls += bookId
+                return when (bookId) {
+                    "book_1" -> "海边\"一\"\r\n.epub" to file1
+                    "book-2" -> "第二本.txt" to file2
+                    else -> null
+                }
+            }
+
+            override suspend fun deleteBook(bookId: String): Boolean {
+                val removed = bookList.removeIf { it.id == bookId }
+                return removed
+            }
+        }
+        val server = HttpTransferServer(temporaryFolder.newFolder("api-staging"), ops)
+        try {
+            val state = start(server)
+            val uri = URI(state.address)
+            val token = uri.rawQuery!!.substringAfter("token=")
+
+            assertTrue(rawRequest(uri, "GET /api/books HTTP/1.1\r\nHost: localhost\r\n\r\n").startsWith("HTTP/1.1 401 "))
+            assertTrue(rawRequest(uri, "GET /api/books?token=bad HTTP/1.1\r\nHost: localhost\r\n\r\n").startsWith("HTTP/1.1 401 "))
+            assertTrue(rawRequest(uri, "GET /api/books/download?id=book_1 HTTP/1.1\r\nHost: localhost\r\n\r\n").startsWith("HTTP/1.1 401 "))
+            assertTrue(rawRequest(uri, "DELETE /api/books?id=book_1 HTTP/1.1\r\nHost: localhost\r\n\r\n").startsWith("HTTP/1.1 401 "))
+            assertTrue(rawRequest(uri, "POST /api/books/delete?id=book_1 HTTP/1.1\r\nHost: localhost\r\n\r\n").startsWith("HTTP/1.1 401 "))
+
+            val listResp = httpCall(uri, "GET /api/books HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer $token\r\n\r\n")
+            assertEquals(200, listResp.code)
+            assertTrue(listResp.headers["content-type"]?.contains("application/json", ignoreCase = true) == true)
+            val array = JSONArray(String(listResp.body, Charsets.UTF_8))
+            assertEquals(2, array.length())
+            val firstJson = array.getJSONObject(0)
+            assertEquals("book_1", firstJson.getString("id"))
+            assertEquals("书名\"一\"", firstJson.getString("title"))
+            assertEquals("作者甲", firstJson.getString("author"))
+            assertEquals("EPUB", firstJson.getString("format"))
+            assertEquals(file1Bytes.size.toLong(), firstJson.getLong("bytes"))
+            assertEquals(42, firstJson.getInt("percent"))
+            assertTrue(firstJson.getBoolean("pinned"))
+            assertFalse(firstJson.getBoolean("finished"))
+
+            val dlResp = httpCall(uri, "GET /api/books/download?id=book_1 HTTP/1.1\r\nHost: localhost\r\nX-Transfer-Token: $token\r\n\r\n")
+            assertEquals(200, dlResp.code)
+            assertEquals("application/octet-stream", dlResp.headers["content-type"])
+            val disposition = dlResp.headers["content-disposition"].orEmpty()
+            assertTrue("Content-Disposition must be attachment: $disposition", disposition.startsWith("attachment;"))
+            assertTrue("Content-Disposition must include UTF-8 filename*: $disposition", disposition.contains("filename*=UTF-8''"))
+            assertFalse("Content-Disposition must strip control characters", disposition.contains('\r') || disposition.contains('\n'))
+            assertArrayEquals(file1Bytes, dlResp.body)
+
+            assertEquals(404, httpCall(uri, "GET /api/books/download?id=missing&token=$token HTTP/1.1\r\nHost: localhost\r\n\r\n").code)
+            assertEquals(400, httpCall(uri, "GET /api/books/download?id=../etc/passwd&token=$token HTTP/1.1\r\nHost: localhost\r\n\r\n").code)
+            assertFalse("traversal bookId must not reach libraryOps", openCalls.contains("../etc/passwd"))
+
+            assertEquals(405, httpCall(uri, "POST /api/books?token=$token HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n").code)
+            assertEquals(405, httpCall(uri, "DELETE /api/books/download?id=book_1&token=$token HTTP/1.1\r\nHost: localhost\r\n\r\n").code)
+
+            val delResp = httpCall(uri, "DELETE /api/books?id=book_1&token=$token HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            assertEquals(200, delResp.code)
+            assertTrue(JSONObject(String(delResp.body, Charsets.UTF_8)).getBoolean("deleted"))
+            assertEquals(404, httpCall(uri, "DELETE /api/books?id=book_1&token=$token HTTP/1.1\r\nHost: localhost\r\n\r\n").code)
+
+            val postDelResp = httpCall(uri, "POST /api/books/delete?id=book-2&token=$token HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n")
+            assertEquals(200, postDelResp.code)
+            assertTrue(JSONObject(String(postDelResp.body, Charsets.UTF_8)).getBoolean("deleted"))
+            assertEquals(404, httpCall(uri, "POST /api/books/delete?id=book-2&token=$token HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n").code)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun stagedUploadTransfersFileDirectlyAndCleansTmpOnFailureOrStop() {
+        val staging = temporaryFolder.newFolder("staged-upload")
+        val movedDir = temporaryFolder.newFolder("moved-target")
+        val failNext = AtomicBoolean(false)
+        val received = AtomicReference<ByteArray?>()
+        val server = HttpTransferServer(
+            staging = staging,
+            onStagedFile = { name, file ->
+                if (failNext.get()) error("staged import failed")
+                assertTrue(file.isFile)
+                received.set(file.readBytes())
+                val dst = File(movedDir, name)
+                assertTrue(file.renameTo(dst))
+            }
+        )
+        try {
+            val state = start(server)
+            val uri = URI(state.address)
+            val okResponse = upload(state, "direct.txt", "zero-copy-body")
+            assertTrue(okResponse.startsWith("HTTP/1.1 201 "))
+            assertEquals("zero-copy-body", String(received.get()!!, Charsets.UTF_8))
+            assertTrue(File(movedDir, "direct.txt").isFile)
+            assertTrue(staging.listFiles().isNullOrEmpty())
+
+            failNext.set(true)
+            val failResponse = upload(state, "boom.txt", "fail-body")
+            assertTrue(failResponse.startsWith("HTTP/1.1 500 "))
+            assertTrue("failed upload must leave no tmp files", staging.listFiles().isNullOrEmpty())
+
+            val pathWithQuery = "${uri.rawPath.ifEmpty { "/" }}?${uri.rawQuery}"
+            Socket(uri.host, uri.port).use { socket ->
+                socket.getOutputStream().write(
+                    "POST $pathWithQuery HTTP/1.1\r\nHost: localhost\r\nX-Filename: cut.txt\r\nContent-Length: 100\r\n\r\npartial".toByteArray()
+                )
+                socket.getOutputStream().flush()
+                socket.shutdownOutput()
+                socket.getInputStream().readBytes()
+            }
+            assertTrue("truncated upload must leave no tmp files", staging.listFiles().isNullOrEmpty())
+
+            val orphanTmp = File(staging, "upload-orphan-123.tmp").apply { writeText("leftover") }
+            val keepDir = File(staging, "restore-keep").apply { mkdirs() }
+            val keepFile = File(keepDir, "important.txt").apply { writeText("keep") }
+            assertTrue(orphanTmp.isFile)
+
+            server.stop()
+
+            assertFalse("stop() must clean up leftover upload-*.tmp files", orphanTmp.exists())
+            assertTrue("stop() must not delete unrelated directories in staging", keepFile.isFile)
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun browserPageIncludesLibraryManagementAndCancelUploadControls() {
+        val server = HttpTransferServer(temporaryFolder.newFolder("page-ui")) { _, _ -> }
+        try {
+            val state = start(server)
+            val response = request(state)
+
+            assertTrue(response.startsWith("HTTP/1.1 200 OK"))
+            assertTrue(response.contains("/api/books"))
+            assertTrue(response.contains("/api/books/download"))
+            assertTrue(response.contains("abort()", ignoreCase = false))
+            assertTrue(response.contains("DELETE"))
+        } finally {
+            server.stop()
+        }
+    }
+
+    private data class HttpResponse(val code: Int, val headers: Map<String, String>, val body: ByteArray)
+
+    private fun httpCall(uri: URI, raw: String): HttpResponse {
+        val bytes = Socket(uri.host, uri.port).use { socket ->
+            socket.getOutputStream().write(raw.toByteArray(Charsets.UTF_8))
+            socket.getOutputStream().flush()
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            val input = socket.getInputStream()
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        }
+        val marker = "\r\n\r\n".toByteArray(Charsets.ISO_8859_1)
+        var splitAt = -1
+        for (i in 0..(bytes.size - marker.size)) {
+            if (bytes[i] == marker[0] && bytes[i + 1] == marker[1] && bytes[i + 2] == marker[2] && bytes[i + 3] == marker[3]) {
+                splitAt = i
+                break
+            }
+        }
+        assertTrue("HTTP response must contain header terminator", splitAt > 0)
+        val headerLines = String(bytes, 0, splitAt, Charsets.ISO_8859_1).split("\r\n")
+        val code = headerLines.first().split(' ').getOrNull(1)?.toInt() ?: -1
+        val headers = headerLines.drop(1).mapNotNull { line ->
+            val idx = line.indexOf(':')
+            if (idx <= 0) null else line.substring(0, idx).trim().lowercase() to line.substring(idx + 1).trim()
+        }.toMap()
+        val body = bytes.copyOfRange(splitAt + marker.size, bytes.size)
+        return HttpResponse(code, headers, body)
     }
 
     private fun start(server: HttpTransferServer): TransferState {
