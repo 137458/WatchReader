@@ -4,6 +4,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.watchreader.app.ForegroundTransferBinding
+import com.watchreader.library.BookStorage
 import com.watchreader.transfer.HttpTransferServer
 import com.watchreader.transfer.TransferState
 import org.junit.Assert.assertFalse
@@ -15,7 +16,7 @@ import org.junit.rules.TemporaryFolder
 import java.net.URI
 import java.net.Socket
 import java.net.InetSocketAddress
-import java.io.IOException
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicReference
 
 class HttpTransferServerTest {
@@ -40,12 +41,17 @@ class HttpTransferServerTest {
     fun browserPageProvidesAFileUploadControl() {
         val server = HttpTransferServer(temporaryFolder.newFolder("page")) { _, _ -> }
         try {
-            val response = request(start(server))
+            val state = start(server)
+            val response = request(state)
 
-            assertTrue(response.startsWith("HTTP/1.1 200 "))
+            assertTrue(response.startsWith("HTTP/1.1 200 OK"))
             assertTrue(response.contains("Content-Type: text/html; charset=utf-8", ignoreCase = true))
-            assertTrue(response.contains("<input id=\"file\" type=\"file\">"))
+            assertTrue(response.contains("id=\"file\""))
+            assertTrue(response.contains("type=\"file\""))
+            assertTrue(response.contains("multiple"))
+            assertTrue(response.contains("accept="))
             assertTrue(response.contains("X-Filename"))
+            assertTrue(response.contains("<progress"))
         } finally {
             server.stop()
         }
@@ -152,6 +158,94 @@ class HttpTransferServerTest {
         }
     }
 
+    @Test
+    fun rejectsRequestsWithoutValidTokenWith401() {
+        val server = HttpTransferServer(temporaryFolder.newFolder("auth")) { _, _ -> }
+        try {
+            val state = start(server)
+            val uri = URI(state.address)
+            assertTrue("address must contain token query", uri.rawQuery?.contains("token=") == true)
+
+            val noTokenGet = rawRequest(uri, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            assertTrue(noTokenGet.startsWith("HTTP/1.1 401 Unauthorized"))
+
+            val wrongTokenGet = rawRequest(uri, "GET /?token=invalid-token HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            assertTrue(wrongTokenGet.startsWith("HTTP/1.1 401 Unauthorized"))
+
+            val noTokenPost = rawRequest(
+                uri,
+                "POST / HTTP/1.1\r\nHost: localhost\r\nX-Filename: book.txt\r\nContent-Length: 4\r\n\r\ntest"
+            )
+            assertTrue(noTokenPost.startsWith("HTTP/1.1 401 Unauthorized"))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun returnsStandardHttpStatusReasonPhrases() {
+        val server = HttpTransferServer(temporaryFolder.newFolder("status")) { _, _ -> }
+        try {
+            val state = start(server)
+            val uri = URI(state.address)
+            val query = uri.rawQuery ?: ""
+
+            assertTrue(rawRequest(uri, "GET /?$query HTTP/1.1\r\nHost: localhost\r\n\r\n").startsWith("HTTP/1.1 200 OK"))
+            assertTrue(
+                rawRequest(
+                    uri,
+                    "POST /?$query HTTP/1.1\r\nHost: localhost\r\nX-Filename: ok.txt\r\nContent-Length: 2\r\n\r\nhi"
+                ).startsWith("HTTP/1.1 201 Created")
+            )
+            assertTrue(rawRequest(uri, "GET /missing?$query HTTP/1.1\r\nHost: localhost\r\n\r\n").startsWith("HTTP/1.1 404 Not Found"))
+            assertTrue(rawRequest(uri, "DELETE /?$query HTTP/1.1\r\nHost: localhost\r\n\r\n").startsWith("HTTP/1.1 405 Method Not Allowed"))
+            assertTrue(
+                rawRequest(
+                    uri,
+                    "POST /?$query HTTP/1.1\r\nHost: localhost\r\nX-Filename: huge.txt\r\nContent-Length: ${BookStorage.MAX_BYTES + 1}\r\n\r\n"
+                ).startsWith("HTTP/1.1 413 Payload Too Large")
+            )
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun throttlesUploadProgressUpdatesAndAlwaysReportsFinalBytes() {
+        val states = Collections.synchronizedList(ArrayList<TransferState>())
+        val server = HttpTransferServer(temporaryFolder.newFolder("throttle")) { _, _ -> }
+        try {
+            server.start { states += it }
+            val started = states.last()
+            val payloadSize = 256 * 1024
+            val payload = ByteArray(payloadSize) { 'a'.code.toByte() }
+            val uri = URI(started.address)
+            val pathWithQuery = buildString {
+                append(uri.rawPath.ifEmpty { "/" })
+                if (!uri.rawQuery.isNullOrEmpty()) append("?").append(uri.rawQuery)
+            }
+            val response = Socket(uri.host, uri.port).use { socket ->
+                socket.getOutputStream().write(
+                    "POST $pathWithQuery HTTP/1.1\r\nHost: localhost\r\nX-Filename: big.txt\r\nContent-Length: $payloadSize\r\n\r\n".toByteArray()
+                )
+                socket.getOutputStream().write(payload)
+                socket.getOutputStream().flush()
+                socket.getInputStream().bufferedReader().readText()
+            }
+
+            assertTrue(response.startsWith("HTTP/1.1 201 Created"))
+            val progressStates = states.filter { it.received > 0L }
+            assertTrue("progress must be reported", progressStates.isNotEmpty())
+            assertTrue(
+                "progress updates should be throttled (got ${progressStates.size})",
+                progressStates.size <= 5
+            )
+            assertEquals(payloadSize.toLong(), progressStates.last().received)
+        } finally {
+            server.stop()
+        }
+    }
+
     private fun start(server: HttpTransferServer): TransferState {
         var state = TransferState()
         server.start { state = it }
@@ -161,21 +255,33 @@ class HttpTransferServerTest {
 
     private fun request(state: TransferState): String {
         val uri = URI(state.address)
+        val pathWithQuery = buildString {
+            append(uri.rawPath.ifEmpty { "/" })
+            if (!uri.rawQuery.isNullOrEmpty()) append("?").append(uri.rawQuery)
+        }
+        return rawRequest(uri, "GET $pathWithQuery HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    }
+
+    private fun upload(state: TransferState, filename: String, body: String): String {
+        val uri = URI(state.address)
+        val pathWithQuery = buildString {
+            append(uri.rawPath.ifEmpty { "/" })
+            if (!uri.rawQuery.isNullOrEmpty()) append("?").append(uri.rawQuery)
+        }
         return Socket(uri.host, uri.port).use { socket ->
-            socket.getOutputStream().write("GET / HTTP/1.1\r\nHost: localhost\r\n\r\n".toByteArray())
+            val bytes = body.toByteArray()
+            socket.getOutputStream().write(
+                "POST $pathWithQuery HTTP/1.1\r\nHost: localhost\r\nX-Filename: $filename\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray()
+            )
+            socket.getOutputStream().write(bytes)
             socket.getOutputStream().flush()
             socket.getInputStream().bufferedReader().readText()
         }
     }
 
-    private fun upload(state: TransferState, filename: String, body: String): String {
-        val uri = URI(state.address)
+    private fun rawRequest(uri: URI, raw: String): String {
         return Socket(uri.host, uri.port).use { socket ->
-            val bytes = body.toByteArray()
-            socket.getOutputStream().write(
-                "POST / HTTP/1.1\r\nHost: localhost\r\nX-Filename: $filename\r\nContent-Length: ${bytes.size}\r\n\r\n".toByteArray()
-            )
-            socket.getOutputStream().write(bytes)
+            socket.getOutputStream().write(raw.toByteArray())
             socket.getOutputStream().flush()
             socket.getInputStream().bufferedReader().readText()
         }

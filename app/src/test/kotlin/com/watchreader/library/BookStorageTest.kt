@@ -6,6 +6,8 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.test.core.app.ApplicationProvider
 import com.watchreader.core.Book
 import com.watchreader.core.LibraryState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -132,6 +134,25 @@ class BookStorageTest {
         assertTrue(importFailed)
         assertTrue(File(fixture.root, "library/books").listFiles().isNullOrEmpty())
         assertTrue(staging.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun concurrentImportAndRecoverDoNotLeaveOrphanDirectories() = runBlocking {
+        val fixture = fixture()
+        val payload = "第一章\n海风".toByteArray(Charsets.UTF_8)
+        val importJob = async(Dispatchers.IO) {
+            fixture.storage.import("sea.txt", ByteArrayInputStream(payload))
+        }
+        val recoverJob = async(Dispatchers.IO) {
+            fixture.storage.recover()
+        }
+        val imported = importJob.await()
+        recoverJob.await()
+
+        val saved = fixture.store.state.first()
+        assertEquals(listOf(imported.id), saved.books.map { it.id })
+        assertTrue(File(fixture.root, "library/books/${imported.id}").isDirectory)
+        assertTrue(File(fixture.root, "library/.pending").listFiles().isNullOrEmpty())
     }
 
     private fun fixture(): Fixture {

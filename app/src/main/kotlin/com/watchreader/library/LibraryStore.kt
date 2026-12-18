@@ -9,8 +9,23 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.watchreader.core.LibraryState
 import com.watchreader.core.StateCodec
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+internal object LibraryMutationLock {
+    private val locks = ConcurrentHashMap<String, Mutex>()
+
+    suspend fun <T> withLock(root: File, block: suspend () -> T): T {
+        val key = runCatching { root.canonicalPath }.getOrElse { root.absolutePath }
+        val mutex = locks.computeIfAbsent(key) { Mutex() }
+        return mutex.withLock { block() }
+    }
+}
 
 class LibraryStore(context: Context) {
     private val store: DataStore<Preferences> = PreferenceDataStoreFactory.create(

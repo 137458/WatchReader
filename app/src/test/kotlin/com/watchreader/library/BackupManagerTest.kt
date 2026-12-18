@@ -318,6 +318,30 @@ class BackupManagerTest {
         }
     }
 
+    @Test fun concurrentExportAndRemoveDoNotFailWithMissingBookFiles() = runBlocking {
+        val root = temporary.newFolder()
+        val store = libraryStore(root)
+        val storage = BookStorage(root, store)
+        val manager = BackupManager(root, store)
+        val payload = "第一章 海风\n".repeat(4000).toByteArray(Charsets.UTF_8)
+
+        repeat(6) { round ->
+            val book = storage.import("book-$round.txt", ByteArrayInputStream(payload))
+            val exportJob = async(Dispatchers.IO) {
+                val out = ByteArrayOutputStream()
+                manager.export(out)
+                out.toByteArray()
+            }
+            val removeJob = async(Dispatchers.IO) {
+                storage.remove(book.id)
+            }
+            val exported = exportJob.await()
+            removeJob.await()
+            assertTrue("export must produce a valid zip archive", exported.isNotEmpty())
+            assertFalse(File(root, "books/${book.id}").exists())
+        }
+    }
+
     private fun manager(root: File = temporary.newFolder()): BackupManager {
         return BackupManager(root, libraryStore(root))
     }

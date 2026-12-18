@@ -44,7 +44,7 @@ class BackupManager(private val root: File, private val store: LibraryStore) {
     private data class BodyMetrics(val bytes: Long, val characters: Int)
     private data class IndexMetrics(val finalBodyBytes: Long)
 
-    suspend fun export(out: OutputStream) {
+    suspend fun export(out: OutputStream) = LibraryMutationLock.withLock(root) {
         val state = store.state.first()
         validateState(state)
         val encodedState = StateCodec.encode(state).toByteArray(StandardCharsets.UTF_8)
@@ -71,20 +71,20 @@ class BackupManager(private val root: File, private val store: LibraryStore) {
         }
     }
 
-    suspend fun preview(input: InputStream): BackupPreview {
+    suspend fun preview(input: InputStream): BackupPreview = LibraryMutationLock.withLock(root) {
         val archive = copyToPending(input)
         try {
             val current = store.state.first()
             val incoming = scanArchive(archive, current, expectedState = null, stageRoot = null, targetIds = emptyMap())
             val duplicates = duplicateBooks(current, incoming).map { it.id }
-            return BackupPreview(archive, incoming, incoming.books.map { it.id }, duplicates)
+            BackupPreview(archive, incoming, incoming.books.map { it.id }, duplicates)
         } catch (error: Throwable) {
             archive.delete()
             throw error
         }
     }
 
-    suspend fun restore(preview: BackupPreview, keepSettings: Boolean): Int {
+    suspend fun restore(preview: BackupPreview, keepSettings: Boolean): Int = LibraryMutationLock.withLock(root) {
         require(isOwnedArchive(preview.source)) { "备份预览已失效" }
         val current = store.state.first()
         val duplicateIds = duplicateBooks(current, preview.state).map { it.id }.toSet()
@@ -148,7 +148,7 @@ class BackupManager(private val root: File, private val store: LibraryStore) {
         }
 
         preview.source.delete()
-        return restoredCount
+        restoredCount
     }
 
     fun discard(preview: BackupPreview) {

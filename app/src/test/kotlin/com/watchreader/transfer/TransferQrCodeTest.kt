@@ -32,4 +32,20 @@ class TransferQrCodeTest {
         )
         assertEquals(address, decoded.text)
     }
+
+    @Test
+    fun encodesReachableAddressWithTokenQueryParameter() {
+        val address = "http://192.168.1.42:8888/?token=0123456789abcdef0123456789abcdef"
+        val matrix = TransferQrCode.encode(address, 256)
+
+        assertEquals(256, matrix.width)
+        assertEquals(256, matrix.height)
+        val pixels = IntArray(matrix.width * matrix.height) { index ->
+            if (matrix[index % matrix.width, index / matrix.width]) 0xFF000000.toInt() else -1
+        }
+        val decoded = MultiFormatReader().decode(
+            BinaryBitmap(HybridBinarizer(RGBLuminanceSource(matrix.width, matrix.height, pixels)))
+        )
+        assertEquals(address, decoded.text)
+    }
 }

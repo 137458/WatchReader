@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.first
 class BookStorage(private val root: File, private val store: LibraryStore) {
     companion object { const val MAX_BYTES = 64L * 1024 * 1024 }
 
-    suspend fun import(name: String, input: InputStream, onProgress: (Long) -> Unit = {}): Book {
+    suspend fun import(name: String, input: InputStream, onProgress: (Long) -> Unit = {}): Book = LibraryMutationLock.withLock(root) {
         val id = UUID.randomUUID().toString()
         val staging = File(root, ".pending/$id").apply {
             deleteRecursively()
@@ -34,7 +34,7 @@ class BookStorage(private val root: File, private val store: LibraryStore) {
             }
             existing?.let {
                 staging.deleteRecursively()
-                return it
+                return@withLock it
             }
             val parsed = FormatParser.parse(name, source)
             require(parsed.text.length <= 12_000_000) { "正文过长，超过设备安全上限" }
@@ -63,10 +63,10 @@ class BookStorage(private val root: File, private val store: LibraryStore) {
             if (winner != null) {
                 target.deleteRecursively()
                 published = null
-                return winner!!
+                return@withLock winner!!
             }
             published = null
-            return book
+            book
         } catch (error: Throwable) {
             staging.deleteRecursively()
             if (error !is CancellationException) published?.deleteRecursively()
@@ -76,12 +76,14 @@ class BookStorage(private val root: File, private val store: LibraryStore) {
 
     fun open(book: Book): TextDocument = TextDocument.load(File(root, "books/${book.id}"))
 
-    suspend fun updateBook(id: String, transform: (Book) -> Book) = store.update { state ->
-        if (state.books.none { it.id == id }) state
-        else state.copy(books = state.books.map { if (it.id == id) transform(it) else it }, lastBookId = id)
+    suspend fun updateBook(id: String, transform: (Book) -> Book) = LibraryMutationLock.withLock(root) {
+        store.update { state ->
+            if (state.books.none { it.id == id }) state
+            else state.copy(books = state.books.map { if (it.id == id) transform(it) else it }, lastBookId = id)
+        }
     }
 
-    suspend fun remove(id: String) {
+    suspend fun remove(id: String) = LibraryMutationLock.withLock(root) {
         var present = false
         store.update { state ->
             present = state.books.any { it.id == id }
@@ -91,7 +93,7 @@ class BookStorage(private val root: File, private val store: LibraryStore) {
         if (present) File(root, "books/$id").deleteRecursively()
     }
 
-    suspend fun recover() {
+    suspend fun recover() = LibraryMutationLock.withLock(root) {
         File(root, ".pending").listFiles()?.forEach { it.deleteRecursively() }
         val known = store.state.first().books.map { it.id }.toSet()
         File(root, "books").listFiles()?.filterNot { it.name in known }?.forEach { it.deleteRecursively() }
