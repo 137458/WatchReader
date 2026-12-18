@@ -148,13 +148,75 @@ class WristInputTest {
             assertTrue(activity.get().focusCrown.tryEmit(-60f))
             assertTrue(activity.get().focusCrown.tryEmit(-60f))
         }
+        awaitDisplayed("开启服务")
+        compose.onNodeWithText("开启服务").assertIsSelected()
+    }
+
+    @Test fun emptyShelfCrownUpdatesFocusCueAlongsideSelection() {
+        compose.onNodeWithText("表冠·导入").assertIsDisplayed()
+
+        dispatchBurst(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 20f, 2)
+        compose.onNodeWithText("表冠·搜索").assertIsDisplayed()
+        compose.onNodeWithText("搜索").assertIsDisplayed().assertIsSelected()
+
+        dispatchBurst(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 20f, 6)
+        compose.onNodeWithText("恢复").assertIsDisplayed().assertIsSelected()
+    }
+
+    @Test fun populatedShelfCrownCanScrollUpToTopHeader() {
+        val imports = List(8) { index ->
+            val title = "顶栏书目 ${index.toString().padStart(2, '0')}"
+            val source = "$title\n${"正文\n".repeat(16)}".toByteArray(Charsets.UTF_8)
+            model.importStream("$title.txt", ByteArrayInputStream(source))
+        }
+        compose.waitUntil(timeoutMillis = 15_000) { imports.all { it.isCompleted } }
+        compose.waitForIdle()
+        model.clearMessage()
+        compose.waitForIdle()
+
+        val ordered = model.state.value.books.sortedByDescending { it.openedAt }
+        scrollUntilDisplayed(
+            InputDevice.SOURCE_ROTARY_ENCODER,
+            MotionEvent.AXIS_SCROLL,
+            20f,
+            ordered.last().title
+        )
+        dispatchBurst(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, -20f, 60)
+
+        awaitDisplayed("WatchReader")
+        compose.onNodeWithText("WatchReader").assertIsDisplayed()
+    }
+
+    @Test fun settingsExposeSpacingTapAndSortPreferences() {
+        compose.onNodeWithText("设置").performClick()
+        compose.onNodeWithText("保持亮屏").assertIsDisplayed().performClick()
         compose.waitUntil(timeoutMillis = 5_000) {
-            try {
-                compose.onNodeWithText("开启服务").assertIsSelected()
-                true
-            } catch (_: AssertionError) {
-                false
-            }
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            !model.state.value.preferences.keepScreenOn
+        }
+
+        scrollUntilDisplayed(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 2f, "行距")
+        scrollUntilDisplayed(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 2f, "宽松")
+        compose.onNodeWithText("宽松").assertIsDisplayed().performClick()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            kotlin.math.abs(model.state.value.preferences.lineSpacing - 1.6f) < 0.01f
+        }
+
+        scrollUntilDisplayed(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 2f, "点按翻页")
+        scrollUntilDisplayed(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 2f, "上下翻页")
+        compose.onNodeWithText("上下翻页").assertIsDisplayed().performClick()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            model.state.value.preferences.tapMode == com.watchreader.core.TapMode.VERTICAL
+        }
+
+        scrollUntilDisplayed(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 2f, "书架排序")
+        scrollUntilDisplayed(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 2f, "阅读进度")
+        compose.onNodeWithText("阅读进度").assertIsDisplayed().performClick()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            model.state.value.preferences.sort == com.watchreader.core.SortMode.PROGRESS
         }
     }
 

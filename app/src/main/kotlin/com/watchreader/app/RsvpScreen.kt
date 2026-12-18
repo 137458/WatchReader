@@ -1,5 +1,7 @@
 package com.watchreader.app
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,8 +9,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
@@ -22,14 +27,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material3.FilledIconButton
 import androidx.wear.compose.material3.IconButton
+import androidx.wear.compose.material3.LinearProgressIndicator
+import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.watchreader.core.Preferences
@@ -56,12 +68,14 @@ fun RsvpScreen(
     var rate by remember { mutableIntStateOf(prefs.readingSpeed) }
     var playing by remember { mutableStateOf(true) }
     val crownInput = remember { RsvpCrownInput() }
+
     LaunchedEffect(playing, index, rate, tokens, active) {
         if (active && playing && tokens.isNotEmpty()) {
             wait(Rsvp.millis(tokens[index.coerceIn(tokens.indices)], rate))
             if (index + 1 < tokens.size) index++ else playing = false
         }
     }
+
     LaunchedEffect(open.book.id, crown, prefs.haptics) {
         crown.collectLatest { delta ->
             val response = crownInput.consume(delta, System.currentTimeMillis(), prefs.haptics)
@@ -69,13 +83,17 @@ fun RsvpScreen(
             if (response.vibrationPixels != 0) vibration.onConsumed(response.vibrationPixels)
         }
     }
+
+    val currentToken = tokens.getOrNull(index)
+    val progress = if (tokens.isEmpty()) 0f else ((index + 1).toFloat() / tokens.size).coerceIn(0f, 1f)
+
     Column(
         Modifier.padding(pad).fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -89,25 +107,82 @@ fun RsvpScreen(
             )
             Text(
                 if (tokens.isEmpty()) "0 / 0" else "${index + 1} / ${tokens.size}",
-                Modifier.padding(start = 6.dp),
+                Modifier
+                    .padding(start = 6.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1
             )
         }
+
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+        )
+
         Box(
-            Modifier.fillMaxWidth().weight(1f),
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = if (playing) "暂停闪读" else "继续闪读"
+                ) { playing = !playing },
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                tokens.getOrNull(index)?.text ?: "没有可读文本",
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                textAlign = TextAlign.Center,
-                fontSize = 24.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    Modifier
+                        .width(2.dp)
+                        .height(6.dp)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                )
+                if (currentToken != null) {
+                    val word = currentToken.text
+                    val focus = Rsvp.focusIndex(currentToken).coerceIn(0, (word.length - 1).coerceAtLeast(0))
+                    val focusColor = MaterialTheme.colorScheme.primary
+                    val styled = buildAnnotatedString {
+                        append(word)
+                        if (word.isNotEmpty()) {
+                            addStyle(
+                                SpanStyle(color = focusColor, fontWeight = FontWeight.Bold),
+                                focus,
+                                focus + 1
+                            )
+                        }
+                    }
+                    Text(
+                        text = styled,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                        textAlign = TextAlign.Center,
+                        fontSize = 24.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Text(
+                        "没有可读文本",
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        textAlign = TextAlign.Center,
+                        fontSize = 20.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Box(
+                    Modifier
+                        .width(2.dp)
+                        .height(6.dp)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                )
+            }
         }
+
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -117,7 +192,7 @@ fun RsvpScreen(
                 onClick = onBack,
                 modifier = Modifier.size(48.dp).semantics { contentDescription = "返回正文" }
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = androidx.wear.compose.material3.LocalContentColor.current)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = LocalContentColor.current)
             }
             IconButton(
                 onClick = { index = (index - 5).coerceAtLeast(0) },
@@ -130,7 +205,7 @@ fun RsvpScreen(
                 modifier = Modifier.size(48.dp).semantics { contentDescription = if (playing) "暂停" else "继续" }
             ) {
                 if (playing) Text("||", style = MaterialTheme.typography.titleMedium)
-                else Icon(Icons.Default.PlayArrow, contentDescription = null, tint = androidx.wear.compose.material3.LocalContentColor.current)
+                else Icon(Icons.Default.PlayArrow, contentDescription = null, tint = LocalContentColor.current)
             }
         }
     }

@@ -75,4 +75,12 @@ class DeviceInputTest {
             RoundLayout.insets(320f, 240f, round = false)
         )
     }
+
+    @Test fun readingHorizontalInsetUnlocksWiderMiddleChordWhileKeepingSafeMargin() {
+        val full = RoundLayout.insets(233f, 233f, round = true)
+        val body = RoundLayout.readingHorizontalDp(233f, 233f, round = true)
+        assertTrue(body < full.horizontal)
+        assertTrue(body >= 14f)
+        assertEquals(20f, RoundLayout.readingHorizontalDp(320f, 240f, round = false), 0f)
+    }
 }

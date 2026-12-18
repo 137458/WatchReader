@@ -1,14 +1,21 @@
 package com.watchreader.ui
 
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.lazy.AutoCenteringParams
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.material3.ScrollIndicator
 import com.watchreader.device.CrownEventCollector
 import com.watchreader.device.GearVibration
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -27,6 +34,9 @@ fun CrownScalingList(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     rotaryEnabled: Boolean = true,
+    showScrollIndicator: Boolean = true,
+    autoCentering: AutoCenteringParams? = AutoCenteringParams(itemIndex = 0),
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(6.dp),
     state: ScalingLazyListState = rememberScalingLazyListState(),
     content: ScalingLazyListScope.() -> Unit
 ) {
@@ -38,11 +48,21 @@ fun CrownScalingList(
             if (feedbackPixels != 0) vibration.onConsumed(feedbackPixels)
         }
     }
-    ScalingLazyColumn(
-        modifier = modifier,
-        state = state,
-        contentPadding = contentPadding,
-        rotaryScrollableBehavior = null,
-        content = content
-    )
+    Box(modifier) {
+        ScalingLazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = state,
+            contentPadding = contentPadding,
+            verticalArrangement = verticalArrangement,
+            autoCentering = autoCentering,
+            rotaryScrollableBehavior = null,
+            content = content
+        )
+        if (showScrollIndicator) {
+            ScrollIndicator(
+                state = state,
+                modifier = Modifier.align(Alignment.CenterEnd)
+            )
+        }
+    }
 }

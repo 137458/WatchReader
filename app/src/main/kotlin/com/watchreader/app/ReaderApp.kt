@@ -41,7 +41,10 @@ import com.watchreader.ui.WatchScaffold
 import com.watchreader.ui.WatchOverlay
 import com.watchreader.ui.swipeBack
 import kotlinx.coroutines.flow.MutableSharedFlow
+import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.Button as WearButton
+import androidx.wear.compose.material3.ButtonDefaults as WearButtonDefaults
+import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
 
 @Composable
 fun ReaderApp(
@@ -67,6 +70,7 @@ fun ReaderApp(
     var requestedOffset by rememberSaveable { mutableIntStateOf(-1) }
     var readerTools by rememberSaveable { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Book?>(null) }
+    val shelfListState = rememberScalingLazyListState(initialCenterItemIndex = 1)
     val overlayVisible = progress.active || message != null || pendingDelete != null || restore != null
     val suspendedCrown = remember { MutableSharedFlow<Float>() }
     val pageCrown = if (overlayVisible) suspendedCrown else crown
@@ -155,7 +159,9 @@ fun ReaderApp(
                         backup = onBackup,
                         restore = onRestore,
                         open = { book -> requestOpenBook(book, null) },
-                        delete = { pendingDelete = it }
+                        delete = { pendingDelete = it },
+                        sortMode = state.preferences.sort,
+                        state = shelfListState
                     )
                     ReaderPage.READER -> opened?.takeIf { it.book.id == selectedBookId }?.let { current ->
                         Reader(
@@ -177,7 +183,17 @@ fun ReaderApp(
                     ReaderPage.SEARCH -> Search(query, { query = it; model.search(it) }, search, state.books, state.preferences.haptics, pageCrown, vibration, requestOpenBook, pad)
                     ReaderPage.SETTINGS -> Settings(state.preferences, model, state.preferences.haptics, pageCrown, vibration, pad, onBackup, onRestore)
                     ReaderPage.CHAPTERS -> opened?.let { current -> ChapterScreen(current.copy(book = state.books.firstOrNull { b -> b.id == current.book.id } ?: current.book), requestedOffset.takeIf { it >= 0 } ?: current.book.progress, { offset -> requestedOffset = offset; page = ReaderPage.READER }, pageCrown, state.preferences.haptics, vibration, pad) }
-                    ReaderPage.BOOKMARKS -> opened?.let { current -> BookmarkScreen(current.copy(book = state.books.firstOrNull { b -> b.id == current.book.id } ?: current.book), { offset -> requestedOffset = offset; page = ReaderPage.READER }, pageCrown, state.preferences.haptics, vibration, pad) }
+                    ReaderPage.BOOKMARKS -> opened?.let { current ->
+                        BookmarkScreen(
+                            open = current.copy(book = state.books.firstOrNull { b -> b.id == current.book.id } ?: current.book),
+                            select = { offset -> requestedOffset = offset; page = ReaderPage.READER },
+                            crown = pageCrown,
+                            hapticsEnabled = state.preferences.haptics,
+                            vibration = vibration,
+                            pad = pad,
+                            onDelete = { bookmarkId -> model.removeBookmark(current.book.id, bookmarkId) }
+                        )
+                    }
                     ReaderPage.RSVP -> opened?.let { RsvpScreen(it.copy(book = (state.books.firstOrNull { b -> b.id == it.book.id } ?: it.book).let { book -> book.copy(progress = requestedOffset.takeIf { offset -> offset >= 0 } ?: book.progress) }), state.preferences, pageCrown, vibration, pad, onBack = handleBack, active = !overlayVisible) }
                     ReaderPage.TRANSFER -> TransferScreen(
                         model = model,
@@ -207,8 +223,17 @@ fun ReaderApp(
                 val book = pendingDelete!!
                 WatchOverlay("删除书籍", crown, state.preferences.haptics, vibration, { pendingDelete = null }) {
                     item { Text("将删除《${book.title}》以及进度和书签。", Modifier.fillMaxWidth()) }
-                    item { WearButton({ pendingDelete = null; model.delete(book) }, Modifier.fillMaxWidth()) { Text("删除") } }
-                    item { WearButton({ pendingDelete = null }, Modifier.fillMaxWidth()) { Text("取消") } }
+                    item {
+                        WearButton(
+                            onClick = { pendingDelete = null; model.delete(book) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = WearButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            )
+                        ) { Text("删除") }
+                    }
+                    item { WearFilledTonalButton({ pendingDelete = null }, Modifier.fillMaxWidth()) { Text("取消") } }
                 }
             }
             restore != null -> {
@@ -216,8 +241,8 @@ fun ReaderApp(
                 WatchOverlay("恢复备份", crown, state.preferences.haptics, vibration, model::cancelRestore) {
                     item { Text("包含 ${preview.state.books.size} 本书，${preview.duplicateIds.size} 本将合并现有记录。", Modifier.fillMaxWidth()) }
                     item { WearButton({ model.confirmRestore(true) }, Modifier.fillMaxWidth()) { Text("恢复书籍和设置") } }
-                    item { WearButton({ model.confirmRestore(false) }, Modifier.fillMaxWidth()) { Text("只恢复书籍") } }
-                    item { WearButton(model::cancelRestore, Modifier.fillMaxWidth()) { Text("取消") } }
+                    item { WearFilledTonalButton({ model.confirmRestore(false) }, Modifier.fillMaxWidth()) { Text("只恢复书籍") } }
+                    item { WearFilledTonalButton(model::cancelRestore, Modifier.fillMaxWidth()) { Text("取消") } }
                 }
             }
         }

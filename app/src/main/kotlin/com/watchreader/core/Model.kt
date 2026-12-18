@@ -74,3 +74,11 @@ data class ImportProgress(val active: Boolean = false, val label: String = "", v
 data class SearchHit(val bookId: String, val offset: Int, val context: String)
 data class ReaderPage(val offset: Int, val text: String, val chapter: ChapterInfo, val progress: Float)
 data class ChapterInfo(val title: String, val start: Int, val end: Int)
+
+object BookSorting {
+    fun sort(books: List<Book>, mode: SortMode): List<Book> = when (mode) {
+        SortMode.RECENT -> books.sortedByDescending { it.openedAt }
+        SortMode.TITLE -> books.sortedBy { it.title }
+        SortMode.PROGRESS -> books.sortedByDescending { it.fraction }
+    }
+}

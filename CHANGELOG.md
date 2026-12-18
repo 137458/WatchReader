@@ -3,12 +3,18 @@
 ## [Unreleased]
 
 ### Fixed
+- Fix empty-shelf crown focus ring visibility by applying distinct tonal/primary container styling and pill-hugging borders, add a live crown focus cue, and unlock `AutoCenteringParams(itemIndex = 0)` so populated shelf crown rotation can scroll back to the top header while preserving shelf scroll position across navigation.
+- Match today's date when computing daily reading minutes and wire reading-session duration recording from the reader screen.
+- Eliminate reader bottom toolbar overlap over reading text and ensure pure black AMOLED window background on cold launch.
 - Validate persisted and restored library state before publishing it; preserve book files on failed updates and merge restores with the latest state.
 - Serialize imports, remove abandoned staging data, collect shared file URIs, and avoid restoring a saved selection before its book is validated.
 - Bound PalmDOC output and normalize crown input; preserve event order and match OPPO effect 302 replace-pending scheduling.
 - Keep LAN listening foreground-only, cap request concurrency, reject incomplete headers, and apply haptic-setting changes to active RSVP input.
 
 ### Improved
+- Add Wear Compose curved bezel `ScrollIndicator` to scrollable watch lists and the reader viewport; use `SwipeToReveal` with long-press delete and format/latest badges on shelf book cards.
+- Expand reader body width via mid-chord round geometry, add top reading progress bar and quick font-size/theme controls inside reader tools, highlight RSVP focal characters with tap-to-pause, and expose line-spacing, tap-mode, and shelf-sort controls in Settings.
+- Expand Search and Settings list viewports by moving bottom safe padding into list content padding, refine chapter/bookmark/transfer/overlay cards and destructive button styling, and add QR quiet-zone framing.
 - Refined bookshelf, search, settings, chapter, bookmark, RSVP, and transfer screens for round safe areas; route list input through scaling lists and support swipe-back navigation.
 - Open search hits at their matching text, keep reader controls on demand, pin the search field, and preserve the transfer address during uploads.
 - Improve shelf ordering, chapter/bookmark context, transfer QR codes, RSVP position feedback, and crown focus on empty or non-scrolling screens.

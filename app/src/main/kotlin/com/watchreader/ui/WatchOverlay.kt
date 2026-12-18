@@ -57,11 +57,10 @@ fun WatchOverlay(
                 crown = crown,
                 hapticsEnabled = hapticsEnabled,
                 vibration = vibration,
-                modifier = Modifier.fillMaxSize().padding(
-                    start = pad.calculateLeftPadding(layoutDirection),
-                    end = pad.calculateRightPadding(layoutDirection)
-                ),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
+                    start = pad.calculateLeftPadding(layoutDirection),
+                    end = pad.calculateRightPadding(layoutDirection),
                     top = pad.calculateTopPadding() + 8.dp,
                     bottom = pad.calculateBottomPadding() + 8.dp
                 )
@@ -70,6 +69,7 @@ fun WatchOverlay(
                     Text(
                         title,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.primary,
                         style = WearMaterialTheme.typography.titleMedium,
                         textAlign = TextAlign.Center
                     )

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
@@ -211,6 +212,55 @@ class WatchInteractionTest {
 
         compose.onNodeWithTag("reader").assertIsDisplayed()
         compose.onNodeWithTag("shelf").assertDoesNotExist()
+    }
+
+    @Test fun readerShowsNonOverlappingActionsAndFontTools() {
+        val dir = kotlin.io.path.createTempDirectory("reader-ui-test").toFile()
+        try {
+            com.watchreader.text.DocumentBuilder.write("第一章\n测试正文段落内容", dir)
+            val doc = com.watchreader.text.TextDocument.load(dir)
+            val app = activity.get().application
+            val vm = com.watchreader.app.ReaderViewModel(app)
+            val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
+            val vibration = GearVibration(24, {}, {})
+            val book = Book("reader-1", "测试书", format = "TXT", bytes = 24, characters = doc.index.length, chapters = 1)
+            try {
+                setContent {
+                    var tools by androidx.compose.runtime.remember { mutableStateOf(false) }
+                    com.watchreader.app.Reader(
+                        open = com.watchreader.app.OpenBook(book, doc),
+                        prefs = com.watchreader.core.Preferences(),
+                        crown = crown,
+                        vibration = vibration,
+                        model = vm,
+                        pad = PaddingValues(horizontal = 24.dp, vertical = 44.dp),
+                        requestedOffset = 0,
+                        onPositionChange = {},
+                        showTools = tools,
+                        setShowTools = { tools = it },
+                        chapters = {},
+                        bookmarks = {},
+                        rsvp = {}
+                    )
+                }
+
+                compose.onNodeWithText("书签").assertIsDisplayed()
+                compose.onNodeWithText("工具").assertIsDisplayed().performClick()
+                compose.onNodeWithText("阅读工具").assertIsDisplayed()
+                compose.onNodeWithText("继续阅读").assertIsDisplayed()
+                compose.waitUntil { crown.subscriptionCount.value == 1 }
+                compose.runOnIdle { crown.tryEmit(10_000f) }
+                compose.waitUntil {
+                    compose.onAllNodesWithText("A+").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("A+").assertIsDisplayed()
+                compose.onNodeWithText("A-").assertIsDisplayed()
+            } finally {
+                doc.close()
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     private fun setNavigationContent() {

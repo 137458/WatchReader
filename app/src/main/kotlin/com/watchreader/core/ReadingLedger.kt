@@ -10,4 +10,7 @@ object ReadingLedger {
             .sortedByDescending { it.day }
             .take(90)
     }
+
+    fun minutesForDay(days: List<DailyReading>, day: String): Long =
+        (days.firstOrNull { it.day == day }?.seconds ?: 0L) / 60L
 }

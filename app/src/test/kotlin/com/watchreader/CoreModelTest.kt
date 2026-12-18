@@ -25,4 +25,15 @@ class CoreModelTest {
     fun invalidStateIsNotSilentlyReplacedWithAnEmptyLibrary() {
         StateCodec.decode("{broken")
     }
+
+    @Test fun shelfSortOrdersRecentTitleAndProgress() {
+        val books = listOf(
+            Book("1", "B-Book", format = "TXT", bytes = 10, characters = 100, chapters = 1, progress = 80, openedAt = 10L),
+            Book("2", "A-Book", format = "TXT", bytes = 10, characters = 100, chapters = 1, progress = 20, openedAt = 30L),
+            Book("3", "C-Book", format = "TXT", bytes = 10, characters = 100, chapters = 1, progress = 50, openedAt = 20L)
+        )
+        assertEquals(listOf("2", "3", "1"), BookSorting.sort(books, SortMode.RECENT).map { it.id })
+        assertEquals(listOf("2", "1", "3"), BookSorting.sort(books, SortMode.TITLE).map { it.id })
+        assertEquals(listOf("1", "3", "2"), BookSorting.sort(books, SortMode.PROGRESS).map { it.id })
+    }
 }

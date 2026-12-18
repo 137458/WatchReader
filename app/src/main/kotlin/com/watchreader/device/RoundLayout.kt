@@ -19,6 +19,11 @@ object RoundLayout {
         return SafeInsets(side, top, bottom)
     }
 
+    fun readingHorizontalDp(widthDp: Float, heightDp: Float, round: Boolean = true): Float {
+        if (!round) return 20f
+        return (insets(widthDp, heightDp, round).horizontal * 0.62f).coerceAtLeast(14f)
+    }
+
     private fun chordWidth(width: Float, height: Float, radius: Float, y: Float): Float {
         val distance = abs(y - height / 2f)
         if (distance >= radius) return 0f
