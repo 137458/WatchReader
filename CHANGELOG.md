@@ -34,6 +34,7 @@
 - Bridge Material 3 roles into Wear Compose, use compact theme/font choices, and expose custom controls and blocking overlays with accessibility semantics.
 
 ### Fixed
+- Enable edge-to-edge display and hide system status/navigation bars on `WristActivity` / `WatchTheme` (with transient swipe reveal), and resolve `rememberRoundMetrics()` dimensions from `LocalWindowInfo.current.containerDpSize` so non-Wear round watch ROMs and emulators do not clip the viewport with system bars.
 - Fix `BackupManager` `UsableSpace` lint warnings using NIO `Files.getFileStore`, `TransferScreen` `UseKtx` bitmap warning, `LinearmotorHapticOutput` `PrivateApi` annotation with ADR-026 rationale, and `AndroidManifest.xml` `WearRecents`/`UnusedResources`/`DataExtractionRules` lint warnings (via `backup_rules.xml` and `data_extraction_rules.xml`).
 - Fix `HttpTransferServer` `ByteArrayOutputStream.toString(Charset)` API 33 call, `WatchScaffold` unused scaffold padding parameter, and `AndroidManifest.xml` watch feature lint error; move `server.start` and ZXing QR encoding off the main thread.
 

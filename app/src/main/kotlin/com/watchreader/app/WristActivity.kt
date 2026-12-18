@@ -1,6 +1,7 @@
 package com.watchreader.app
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -14,6 +15,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.watchreader.device.CrownInput
 import com.watchreader.device.GearVibration
+import com.watchreader.ui.applyWatchSystemBarStyle
+import com.watchreader.ui.hideWatchSystemBars
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -32,7 +35,11 @@ class WristActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        applyWatchSystemBarStyle { res ->
+            (res.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        }
         super.onCreate(savedInstanceState)
+        window.hideWatchSystemBars()
         lifecycleScope.launch {
             for (pixels in crownEvents) {
                 try {
@@ -52,6 +59,11 @@ class WristActivity : ComponentActivity() {
             )
         }
         handleIntent(intent)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) window.hideWatchSystemBars()
     }
 
     override fun onDestroy() {

@@ -1,12 +1,24 @@
 package com.watchreader.ui
 
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.Build
+import android.view.Window
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.LocalActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.watchreader.core.DisplayMode
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.MotionScheme
@@ -176,6 +188,46 @@ private val NightRed = darkColorScheme(
     onTertiaryFixedVariant = Color(0xFF573208)
 )
 
+private const val LIGHT_SYSTEM_BAR_SCRIM = 0xE6FFFFFF.toInt()
+private const val DARK_SYSTEM_BAR_SCRIM = 0x801B1B1B.toInt()
+
+internal fun isWatchDarkDisplay(mode: DisplayMode, systemDark: Boolean): Boolean = when (mode) {
+    DisplayMode.LIGHT -> false
+    DisplayMode.DARK, DisplayMode.NIGHT_RED -> true
+    DisplayMode.SYSTEM -> systemDark
+}
+
+/**
+ * 配置边到边透明系统栏并取消导航栏对比度遮罩，避免非 Wear OS 手表 ROM 在圆屏上下截出黑边。
+ */
+internal fun ComponentActivity.applyWatchSystemBarStyle(isDark: (Resources) -> Boolean) {
+    enableEdgeToEdge(
+        statusBarStyle = SystemBarStyle.auto(
+            android.graphics.Color.TRANSPARENT,
+            android.graphics.Color.TRANSPARENT,
+            isDark
+        ),
+        navigationBarStyle = SystemBarStyle.auto(
+            LIGHT_SYSTEM_BAR_SCRIM,
+            DARK_SYSTEM_BAR_SCRIM,
+            isDark
+        )
+    )
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        window.isNavigationBarContrastEnforced = false
+    }
+}
+
+/**
+ * 隐藏手表窗口的系统状态栏与手势导航栏，仅允许边缘滑动临时呼出。
+ */
+internal fun Window.hideWatchSystemBars() {
+    WindowCompat.getInsetsController(this, decorView).apply {
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        hide(WindowInsetsCompat.Type.systemBars())
+    }
+}
+
 internal fun watchColorScheme(mode: DisplayMode, systemDark: Boolean): ColorScheme = when (mode) {
     DisplayMode.LIGHT -> Light
     DisplayMode.DARK -> Dark
@@ -187,16 +239,37 @@ internal fun watchColorScheme(dark: Boolean): ColorScheme = if (dark) Dark else 
 
 @Composable
 fun WatchTheme(displayMode: DisplayMode, content: @Composable () -> Unit) {
-    WatchThemeWithScheme(watchColorScheme(displayMode, isSystemInDarkTheme()), content)
+    val systemDark = isSystemInDarkTheme()
+    WatchThemeWithScheme(
+        colors = watchColorScheme(displayMode, systemDark),
+        darkTheme = isWatchDarkDisplay(displayMode, systemDark),
+        content = content
+    )
 }
 
 @Composable
 fun WatchTheme(dark: Boolean, content: @Composable () -> Unit) {
-    WatchThemeWithScheme(watchColorScheme(dark), content)
+    WatchThemeWithScheme(
+        colors = watchColorScheme(dark),
+        darkTheme = dark,
+        content = content
+    )
 }
 
 @Composable
-private fun WatchThemeWithScheme(colors: ColorScheme, content: @Composable () -> Unit) {
+private fun WatchThemeWithScheme(
+    colors: ColorScheme,
+    darkTheme: Boolean,
+    content: @Composable () -> Unit
+) {
+    val activity = LocalActivity.current as? ComponentActivity
+    if (activity != null) {
+        DisposableEffect(activity, darkTheme) {
+            activity.applyWatchSystemBarStyle { darkTheme }
+            activity.window.hideWatchSystemBars()
+            onDispose {}
+        }
+    }
     MaterialTheme(colorScheme = colors) {
         WearMaterialTheme(
             colorScheme = watchWearColorSchemeOf(colors),

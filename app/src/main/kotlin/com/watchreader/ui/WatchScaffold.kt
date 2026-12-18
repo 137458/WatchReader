@@ -9,7 +9,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import com.watchreader.device.RoundLayout
 
 @Composable
@@ -44,8 +46,11 @@ fun WatchScaffold(content: @Composable (PaddingValues) -> Unit) {
 @Composable
 fun rememberRoundMetrics(): RoundMetrics {
     val configuration = LocalConfiguration.current
-    val widthDp = configuration.screenWidthDp.toFloat().coerceAtLeast(180f)
-    val heightDp = configuration.screenHeightDp.toFloat().coerceAtLeast(180f)
+    val container = LocalWindowInfo.current.containerDpSize
+    val rawWidth = if (container.isSpecified && container.width.value > 0f) container.width.value else configuration.screenWidthDp.toFloat()
+    val rawHeight = if (container.isSpecified && container.height.value > 0f) container.height.value else configuration.screenHeightDp.toFloat()
+    val widthDp = rawWidth.coerceAtLeast(180f)
+    val heightDp = rawHeight.coerceAtLeast(180f)
     val isRound = configuration.isScreenRound
     return RoundMetrics(
         widthDp = widthDp,
