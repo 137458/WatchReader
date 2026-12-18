@@ -71,15 +71,15 @@ fun CrownScalingList(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(18.dp)
-                    .background(Brush.verticalGradient(listOf(bg, Color.Transparent)))
+                    .height(20.dp)
+                    .background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0.55f), Color.Transparent)))
             )
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(22.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, bg)))
+                    .height(24.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, bg.copy(alpha = 0.55f), bg)))
             )
         }
         if (showScrollIndicator) {

@@ -62,8 +62,8 @@ internal fun watchWearTypography(): WearTypography = WearTypography().copy(
     labelSmall = TextStyle(fontSize = 10.sp, lineHeight = 14.sp, fontFeatureSettings = "tnum"),
     bodyLarge = TextStyle(fontSize = 14.sp, lineHeight = 24.sp),
     bodyMedium = TextStyle(fontSize = 12.sp, lineHeight = 18.sp),
-    bodySmall = TextStyle(fontSize = 11.sp, lineHeight = 16.sp),
-    bodyExtraSmall = TextStyle(fontSize = 10.sp, lineHeight = 14.sp)
+    bodySmall = TextStyle(fontSize = 11.sp, lineHeight = 16.sp, fontFeatureSettings = "tnum"),
+    bodyExtraSmall = TextStyle(fontSize = 10.sp, lineHeight = 14.sp, fontFeatureSettings = "tnum")
 )
 
 internal fun watchWearShapes(): WearShapes = WearShapes(

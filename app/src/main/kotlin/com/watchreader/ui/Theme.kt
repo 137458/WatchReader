@@ -10,16 +10,19 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor as M3LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.watchreader.core.DisplayMode
+import androidx.wear.compose.material3.LocalContentColor as WearLocalContentColor
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.MotionScheme
 
@@ -277,7 +280,14 @@ private fun WatchThemeWithScheme(
             shapes = watchWearShapes(),
             motionScheme = MotionScheme.standard()
         ) {
-            content()
+            // Wear Compose 默认将 WearLocalContentColor 设为白色；同步为当前主题 onBackground，
+            // 防止浅色模式下放在 Box/Column 内的 Wear Text 变成白底白字。
+            CompositionLocalProvider(
+                M3LocalContentColor provides colors.onBackground,
+                WearLocalContentColor provides colors.onBackground
+            ) {
+                content()
+            }
         }
     }
 }

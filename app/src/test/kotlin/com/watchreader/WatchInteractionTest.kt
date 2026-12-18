@@ -16,10 +16,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -617,6 +619,105 @@ class WatchInteractionTest {
         }
         compose.onNodeWithText("无线传书").assertIsDisplayed()
         compose.onNodeWithText("手机扫码上传或管理书架（下载/删除）；离开此页后服务自动关闭。").assertIsDisplayed()
+    }
+
+    @Test fun watchThemeLightSyncsWearContentColorAndRsvpDoesNotOverlapHint() {
+        val dir = kotlin.io.path.createTempDirectory("rsvp-light-ui-test").toFile()
+        try {
+            com.watchreader.text.DocumentBuilder.write("星海 远航", dir)
+            val doc = com.watchreader.text.TextDocument.load(dir)
+            val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
+            val vibration = GearVibration(24, {}, {})
+            val book = Book("rsvp-light", "星海", format = "TXT", bytes = 12, characters = doc.index.length, chapters = 1)
+            var m3Content: androidx.compose.ui.graphics.Color? = null
+            var wearContent: androidx.compose.ui.graphics.Color? = null
+            var m3OnBackground: androidx.compose.ui.graphics.Color? = null
+            try {
+                activity.get().setContent {
+                    WatchTheme(displayMode = DisplayMode.LIGHT) {
+                        m3OnBackground = androidx.compose.material3.MaterialTheme.colorScheme.onBackground
+                        m3Content = androidx.compose.material3.LocalContentColor.current
+                        wearContent = androidx.wear.compose.material3.LocalContentColor.current
+                        com.watchreader.app.RsvpScreen(
+                            open = com.watchreader.app.OpenBook(book, doc),
+                            prefs = Preferences(display = DisplayMode.LIGHT, readingSpeed = 240),
+                            crown = crown,
+                            vibration = vibration,
+                            pad = PaddingValues(0.dp),
+                            active = false
+                        )
+                    }
+                }
+                compose.waitForIdle()
+                assertEquals(m3OnBackground, m3Content)
+                assertEquals(m3OnBackground, wearContent)
+                val wordBounds = compose.onNodeWithTag("rsvp-word", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot()
+                val hintBounds = compose.onNodeWithTag("rsvp-hint", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot()
+                assertTrue(
+                    "RSVP word bottom (${wordBounds.bottom}) must stay above hint top (${hintBounds.top})",
+                    wordBounds.bottom <= hintBounds.top
+                )
+                compose.onNodeWithContentDescription("返回正文").assertIsDisplayed()
+                compose.onNodeWithContentDescription("回退五词").assertIsDisplayed()
+                compose.onNodeWithContentDescription("暂停").assertIsDisplayed().performClick()
+                compose.waitForIdle()
+                compose.onNodeWithContentDescription("继续").assertIsDisplayed()
+            } finally {
+                doc.close()
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun bookmarkLongPressRequiresConfirmationBeforeDeletingAndDeduplicatesExcerpt() {
+        val dir = kotlin.io.path.createTempDirectory("bookmark-confirm-test").toFile()
+        try {
+            com.watchreader.text.DocumentBuilder.write("第一章 潮汐\n晨雾漫过码头铁锚链。", dir)
+            val doc = com.watchreader.text.TextDocument.load(dir)
+            val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
+            val vibration = GearVibration(24, {}, {})
+            val deleted = mutableListOf<String>()
+            val book = Book(
+                id = "bm-confirm",
+                title = "书签确认",
+                format = "TXT",
+                bytes = 40,
+                characters = doc.index.length,
+                chapters = 1,
+                bookmarks = listOf(Bookmark(id = "m1", offset = 0, label = "第一章 潮汐"))
+            )
+            try {
+                setContent {
+                    BookmarkScreen(
+                        open = com.watchreader.app.OpenBook(book, doc),
+                        select = {},
+                        crown = crown,
+                        hapticsEnabled = false,
+                        vibration = vibration,
+                        pad = PaddingValues(0.dp),
+                        onDelete = { deleted += it }
+                    )
+                }
+                compose.onNodeWithText("第一章 潮汐").assertIsDisplayed()
+                compose.onNodeWithText("晨雾漫过码头铁锚链。", substring = true).assertIsDisplayed()
+                compose.onNodeWithText("第一章 潮汐").performTouchInput { longClick() }
+                compose.waitForIdle()
+                compose.onNodeWithText("取消").assertIsDisplayed().performClick()
+                compose.waitForIdle()
+                assertTrue(deleted.isEmpty())
+
+                compose.onNodeWithText("第一章 潮汐").performTouchInput { longClick() }
+                compose.waitForIdle()
+                compose.onNodeWithText("删除").assertIsDisplayed().performClick()
+                compose.waitForIdle()
+                assertEquals(listOf("m1"), deleted)
+            } finally {
+                doc.close()
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     private fun scrollCrownUntilTextFound(crown: MutableSharedFlow<Float>, text: String) {

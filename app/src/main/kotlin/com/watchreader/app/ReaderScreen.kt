@@ -16,6 +16,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -84,9 +84,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.wear.compose.material3.ButtonDefaults as WearButtonDefaults
-import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
-import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
@@ -101,6 +98,8 @@ import com.watchreader.reading.AutoScrollEngine
 import com.watchreader.reading.ReaderTextProjection
 import com.watchreader.reading.ReaderWindow
 import com.watchreader.reading.ReadingSessionTracker
+import com.watchreader.ui.WatchActionButton
+import com.watchreader.ui.WatchActionTone
 import com.watchreader.ui.WatchMotion
 import com.watchreader.ui.rememberRoundMetrics
 import kotlinx.coroutines.CoroutineScope
@@ -501,7 +500,7 @@ internal fun Reader(
                     val round = configuration.isScreenRound
                     val bodyHorizontal = RoundLayout.readingHorizontalDp(widthDp, heightDp, round).dp
                     val topBarHorizontal = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 22f, round).dp
-                    val bottomBarHorizontal = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 30f, round).dp
+                    val bottomBarHorizontal = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 34f, round).dp
 
                     Column(Modifier.fillMaxSize()) {
                         ReaderTopStatusBar(
@@ -569,8 +568,8 @@ private fun ReaderTopStatusBar(
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(start = horizontalPadding, end = horizontalPadding, top = 8.dp, bottom = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+            .padding(start = horizontalPadding, end = horizontalPadding, top = 12.dp, bottom = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -588,8 +587,9 @@ private fun ReaderTopStatusBar(
                         .padding(start = 4.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primaryContainer)
+                        .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary), CircleShape)
                         .clickable(role = Role.Button, onClick = onPauseAutoScroll)
-                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                        .padding(horizontal = 7.dp, vertical = 1.dp),
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     style = WearMaterialTheme.typography.labelSmall,
                     maxLines = 1
@@ -613,20 +613,20 @@ private fun ReaderTopStatusBar(
                 "$percent%",
                 modifier = Modifier.padding(start = 6.dp),
                 color = MaterialTheme.colorScheme.primary,
-                style = WearMaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                style = WearMaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
             )
         }
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(2.dp)
+                .height(2.5.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)
         ) {
             Box(
                 Modifier
                     .fillMaxWidth((percent / 100f).coerceIn(0f, 1f))
-                    .height(2.dp)
+                    .height(2.5.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
             )
@@ -716,7 +716,7 @@ private fun ReaderTextViewport(
                 text,
                 Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(top = 8.dp, bottom = if (immersive) 34.dp else 22.dp),
                 onTextLayout = onTextLayout,
                 fontSize = prefs.textSize.sp,
                 lineHeight = (prefs.textSize * prefs.lineSpacing).sp,
@@ -732,15 +732,15 @@ private fun ReaderTextViewport(
             Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(10.dp)
-                .background(Brush.verticalGradient(listOf(bg, Color.Transparent)))
+                .height(14.dp)
+                .background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0.45f), Color.Transparent)))
         )
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(12.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, bg)))
+                .height(18.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, bg.copy(alpha = 0.55f), bg)))
         )
         ScrollIndicator(
             state = scroll,
@@ -752,11 +752,15 @@ private fun ReaderTextViewport(
             exit = fadeOut(tween(WatchMotion.DUR_FADE_OUT)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = bodyHorizontal + 12.dp, vertical = 4.dp)
+                .padding(horizontal = bodyHorizontal + 16.dp, vertical = 8.dp)
         ) {
             Text(
                 immersiveHintText,
-                modifier = Modifier.alpha(0.68f),
+                modifier = Modifier
+                    .alpha(0.78f)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -770,13 +774,14 @@ private fun ReaderTextViewport(
             exit = fadeOut(tween(WatchMotion.DUR_FADE_OUT)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 8.dp)
+                .padding(top = 10.dp)
         ) {
             Row(
                 Modifier
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .border(BorderStroke(1.dp, MaterialTheme.colorScheme.primary), CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -809,59 +814,25 @@ private fun ReaderBottomActionBar(
                 start = horizontalPadding,
                 end = horizontalPadding,
                 top = 2.dp,
-                bottom = 8.dp
+                bottom = 10.dp
             ),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        WearFilledTonalButton(
+        WatchActionButton(
+            label = "书签",
             onClick = onAddBookmark,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            shape = CircleShape,
-            colors = WearButtonDefaults.filledTonalButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Default.Star,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = LocalContentColor.current
-                )
-                Spacer(Modifier.width(4.dp))
-                Text("书签", maxLines = 1, style = WearMaterialTheme.typography.labelLarge)
-            }
-        }
-        WearFilledTonalButton(
+            modifier = Modifier.weight(1f),
+            tone = WatchActionTone.SURFACE,
+            icon = Icons.Default.Star,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+        )
+        WatchActionButton(
+            label = "工具",
             onClick = onOpenTools,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            shape = CircleShape,
-            colors = WearButtonDefaults.filledTonalButtonColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-            ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Default.Menu,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = LocalContentColor.current
-                )
-                Spacer(Modifier.width(4.dp))
-                Text("工具", maxLines = 1, style = WearMaterialTheme.typography.labelLarge)
-            }
-        }
+            modifier = Modifier.weight(1f),
+            tone = WatchActionTone.TONAL,
+            icon = Icons.Default.Menu,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+        )
     }
 }

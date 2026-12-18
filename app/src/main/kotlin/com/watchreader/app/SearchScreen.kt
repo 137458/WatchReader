@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -35,30 +34,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
-import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.Text
 import com.watchreader.core.Book
 import com.watchreader.core.SearchHit
 import com.watchreader.core.SearchProgress
 import com.watchreader.device.GearVibration
+import com.watchreader.device.RoundLayout
 import com.watchreader.ui.CrownScalingList
 import com.watchreader.ui.rememberRoundMetrics
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
- * 全库与书内关键词搜索页：支持单书范围切换、扫描进度播报与命中高亮。
+ * 全库与书内关键词搜索页：贴合圆屏顶部弧弦安全区，支持单书范围切换、扫描进度播报与命中高亮。
  */
 @Composable
 internal fun Search(
@@ -78,7 +76,15 @@ internal fun Search(
 ) {
     val metrics = rememberRoundMetrics()
     val listHorizontal = metrics.listHorizontalDp.dp
-    val topArcHorizontal = metrics.topBarHorizontalDp.dp
+    val titleArcHorizontal = metrics.topStatusHorizontalDp.dp
+    val inputArcHorizontal = RoundLayout.bandHorizontalDp(
+        widthDp = metrics.widthDp,
+        heightDp = metrics.heightDp,
+        topYDp = 32f,
+        bottomYDp = 78f,
+        minMarginDp = 16f,
+        round = metrics.isRound
+    ).dp
     val cleanQuery = query.trim()
 
     Column(Modifier.fillMaxSize()) {
@@ -87,7 +93,8 @@ internal fun Search(
             setQuery = setQuery,
             scopedBook = scopedBook,
             onClearScope = onClearScope,
-            horizontalPaddingDp = topArcHorizontal
+            titleHorizontalPadding = titleArcHorizontal,
+            inputHorizontalPadding = inputArcHorizontal
         )
 
         CrownScalingList(
@@ -99,7 +106,7 @@ internal fun Search(
             contentPadding = PaddingValues(
                 start = listHorizontal,
                 end = listHorizontal,
-                top = 2.dp,
+                top = 4.dp,
                 bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
             ),
             autoCentering = null
@@ -116,7 +123,7 @@ internal fun Search(
                 item(key = "search-empty") {
                     Text(
                         "没有匹配内容",
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = WearMaterialTheme.typography.bodyMedium
@@ -151,41 +158,46 @@ private fun SearchHeaderBar(
     setQuery: (String) -> Unit,
     scopedBook: Book?,
     onClearScope: () -> Unit,
-    horizontalPaddingDp: androidx.compose.ui.unit.Dp
+    titleHorizontalPadding: Dp,
+    inputHorizontalPadding: Dp
 ) {
+    val activeBorderColor = if (query.isNotEmpty()) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(
-                start = horizontalPaddingDp,
-                end = horizontalPaddingDp,
-                top = 8.dp,
-                bottom = 4.dp
-            ),
+            .padding(top = 10.dp, bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         if (scopedBook != null) {
-            SearchScopeBanner(
-                bookTitle = scopedBook.title,
-                onClearScope = onClearScope
-            )
+            Box(Modifier.padding(horizontal = titleHorizontalPadding)) {
+                SearchScopeBanner(
+                    bookTitle = scopedBook.title,
+                    onClearScope = onClearScope
+                )
+            }
         } else {
             Text(
                 "搜索全书",
+                modifier = Modifier.padding(horizontal = titleHorizontalPadding),
                 color = MaterialTheme.colorScheme.primary,
-                style = WearMaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                style = WearMaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 maxLines = 1
             )
         }
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 38.dp)
+                .padding(horizontal = inputHorizontalPadding)
+                .heightIn(min = 42.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .border(BorderStroke(1.dp, activeBorderColor), CircleShape)
+                .padding(start = 12.dp, top = 4.dp, end = if (query.isNotEmpty()) 4.dp else 12.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -217,8 +229,9 @@ private fun SearchHeaderBar(
             if (query.isNotEmpty()) {
                 Box(
                     Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                         .clickable(role = Role.Button, onClickLabel = "清空搜索") { setQuery("") }
                         .semantics { contentDescription = "清空搜索" },
                     contentAlignment = Alignment.Center
@@ -227,7 +240,7 @@ private fun SearchHeaderBar(
                         Icons.Default.Close,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -245,7 +258,8 @@ private fun SearchScopeBanner(
             .fillMaxWidth()
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(start = 10.dp, end = 4.dp),
+            .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+            .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -257,20 +271,17 @@ private fun SearchScopeBanner(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        FilledTonalButton(
-            onClick = onClearScope,
+        Text(
+            "切回全库",
             modifier = Modifier
-                .heightIn(min = 48.dp)
-                .semantics { role = Role.Button },
-            shape = CircleShape,
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-            ),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-            Text("切回全库", maxLines = 1, style = WearMaterialTheme.typography.labelSmall)
-        }
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer)
+                .clickable(role = Role.Button, onClick = onClearScope)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            style = WearMaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+            maxLines = 1
+        )
     }
 }
 
@@ -279,11 +290,12 @@ private fun SearchPromptCard() {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(18.dp))
+            .padding(horizontal = 12.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
             "输入书名、作者或正文关键词",
@@ -333,30 +345,24 @@ private fun SearchResultSummary(
     hitCount: Int,
     searchProgress: SearchProgress
 ) {
-    Column(
-        Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        val label = when {
-            searching && searchProgress.totalBooks > 0 ->
-                "已扫 ${searchProgress.scannedBooks}/${searchProgress.totalBooks} 本 · 找到 $hitCount 处"
-            searching -> "已找到 $hitCount 处匹配（搜索中…）"
-            searchProgress.truncated -> "已达显示上限（$hitCount 条）"
-            else -> "共 $hitCount 处匹配"
-        }
-        Text(
-            label,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center,
-            color = if (searchProgress.truncated && !searching) {
-                MaterialTheme.colorScheme.tertiary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            style = WearMaterialTheme.typography.labelSmall
-        )
+    val label = when {
+        searching && searchProgress.totalBooks > 0 ->
+            "已扫 ${searchProgress.scannedBooks}/${searchProgress.totalBooks} 本 · 找到 $hitCount 处"
+        searching -> "已找到 $hitCount 处匹配（搜索中…）"
+        searchProgress.truncated -> "已达显示上限（$hitCount 条）"
+        else -> "共 $hitCount 处匹配"
     }
+    Text(
+        label,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        textAlign = TextAlign.Center,
+        color = if (searchProgress.truncated && !searching) {
+            MaterialTheme.colorScheme.tertiary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        style = WearMaterialTheme.typography.labelSmall
+    )
 }
 
 @Composable
@@ -367,18 +373,20 @@ private fun SearchHitCard(
     onOpen: () -> Unit
 ) {
     val highlightColor = MaterialTheme.colorScheme.primary
-    val highlightedContext = remember(hit.context, cleanQuery, highlightColor) {
-        highlightKeyword(hit.context, cleanQuery, highlightColor)
+    val highlightBg = MaterialTheme.colorScheme.primaryContainer
+    val highlightedContext = remember(hit.context, cleanQuery, highlightColor, highlightBg) {
+        highlightKeyword(hit.context, cleanQuery, highlightColor, highlightBg)
     }
     Card(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             contentColor = MaterialTheme.colorScheme.onSurface
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
@@ -392,13 +400,14 @@ private fun SearchHitCard(
                 highlightedContext,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = WearMaterialTheme.typography.bodySmall
             )
         }
     }
 }
 
-private fun highlightKeyword(text: String, keyword: String, color: Color) =
+private fun highlightKeyword(text: String, keyword: String, color: Color, background: Color) =
     buildAnnotatedString {
         append(text)
         if (keyword.isBlank()) return@buildAnnotatedString
@@ -407,7 +416,7 @@ private fun highlightKeyword(text: String, keyword: String, color: Color) =
             val found = text.indexOf(keyword, startIndex = start, ignoreCase = true)
             if (found < 0) break
             addStyle(
-                SpanStyle(color = color, fontWeight = FontWeight.Bold),
+                SpanStyle(color = color, background = background, fontWeight = FontWeight.Bold),
                 found,
                 found + keyword.length
             )

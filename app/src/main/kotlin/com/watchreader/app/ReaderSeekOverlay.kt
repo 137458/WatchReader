@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -23,31 +23,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.wear.compose.foundation.lazy.AutoCenteringParams
-import androidx.wear.compose.material3.Button as WearButton
-import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
-import androidx.wear.compose.material3.OutlinedButton as WearOutlinedButton
 import androidx.wear.compose.material3.Slider as WearSlider
 import androidx.wear.compose.material3.Text
 import com.watchreader.device.GearVibration
 import com.watchreader.reading.SeekPlanner
 import com.watchreader.ui.CrownScalingList
+import com.watchreader.ui.WatchActionButton
+import com.watchreader.ui.WatchActionTone
 import com.watchreader.ui.swipeBack
+import com.watchreader.ui.watchSliderColors
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlin.math.roundToInt
 
 /**
- * 圆屏防误触全书快速寻道浮层：实时预览目标章节与百分比，显式确认后才跳转位置。
+ * 圆屏防误触全书快速寻道浮层：实时预览目标章节与百分比，首屏紧凑呈现步进与确认控制。
  */
 @Composable
 internal fun ReaderSeekOverlay(
@@ -87,21 +84,22 @@ internal fun ReaderSeekOverlay(
             rotaryEnabled = true,
             modifier = Modifier.fillMaxSize(),
             showEdgeFade = true,
-            autoCentering = AutoCenteringParams(itemIndex = 1),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            autoCentering = null,
             contentPadding = PaddingValues(
                 start = listHorizontal,
                 end = listHorizontal,
-                top = (pad.calculateTopPadding() - 14.dp).coerceAtLeast(18.dp),
-                bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(22.dp)
+                top = (pad.calculateTopPadding() - 28.dp).coerceAtLeast(14.dp),
+                bottom = (pad.calculateBottomPadding() - 16.dp).coerceAtLeast(20.dp)
             )
         ) {
             item(key = "seek-title") {
                 Text(
                     "快速寻道",
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.primary,
-                    style = WearMaterialTheme.typography.titleMedium
+                    style = WearMaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
             }
             item(key = "seek-preview") {
@@ -110,13 +108,13 @@ internal fun ReaderSeekOverlay(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
@@ -127,6 +125,10 @@ internal fun ReaderSeekOverlay(
                         if (preview.totalChapters > 0) {
                             Text(
                                 "第 ${preview.chapterIndex + 1}/${preview.totalChapters} 章",
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .padding(horizontal = 7.dp, vertical = 1.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = WearMaterialTheme.typography.labelSmall
                             )
@@ -154,6 +156,7 @@ internal fun ReaderSeekOverlay(
                     },
                     valueRange = 0f..100f,
                     steps = 19,
+                    colors = watchSliderColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .semantics { contentDescription = "寻道进度百分比" }
@@ -162,41 +165,47 @@ internal fun ReaderSeekOverlay(
             if (preview.totalChapters > 1) {
                 item(key = "seek-chapter-steps") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        WearFilledTonalButton(
+                        WatchActionButton(
+                            label = "上一章",
                             onClick = {
                                 val prevChapter = SeekPlanner.previewChapter(index, preview.chapterIndex - 1)
                                 targetPercent = prevChapter.percent
                             },
                             enabled = preview.chapterIndex > 0,
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                        ) { Text("上一章", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        WearFilledTonalButton(
+                            modifier = Modifier.weight(1f),
+                            tone = WatchActionTone.SURFACE,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                        WatchActionButton(
+                            label = "下一章",
                             onClick = {
                                 val nextChapter = SeekPlanner.previewChapter(index, preview.chapterIndex + 1)
                                 targetPercent = nextChapter.percent
                             },
                             enabled = preview.chapterIndex < preview.totalChapters - 1,
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                        ) { Text("下一章", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            modifier = Modifier.weight(1f),
+                            tone = WatchActionTone.SURFACE,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                        )
                     }
                 }
             }
             item(key = "seek-actions") {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WearOutlinedButton(
+                    WatchActionButton(
+                        label = "取消",
                         onClick = onCancel,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .semantics { role = Role.Button }
-                    ) { Text("取消") }
-                    WearButton(
+                        modifier = Modifier.weight(1f),
+                        tone = WatchActionTone.OUTLINED,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                    )
+                    WatchActionButton(
+                        label = "跳转",
                         onClick = { onConfirmSeek(preview.offset) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .semantics { role = Role.Button }
-                    ) { Text("跳转") }
+                        modifier = Modifier.weight(1f),
+                        tone = WatchActionTone.PRIMARY,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                    )
                 }
             }
         }

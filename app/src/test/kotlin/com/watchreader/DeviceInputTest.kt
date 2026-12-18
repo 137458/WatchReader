@@ -90,4 +90,12 @@ class DeviceInputTest {
         assertTrue(bottomArcSide > listSide)
         assertEquals(16f, RoundLayout.listHorizontalDp(320f, 240f, round = false), 0f)
     }
+
+    @Test fun bandHorizontalInsetUsesNarrowestChordAndFallsBackOnRectangles() {
+        val nearTopBand = RoundLayout.bandHorizontalDp(233f, 233f, topYDp = 18f, bottomYDp = 34f, minMarginDp = 18f, round = true)
+        val equatorBand = RoundLayout.bandHorizontalDp(233f, 233f, topYDp = 100f, bottomYDp = 132f, minMarginDp = 18f, round = true)
+        assertTrue("top arc band ($nearTopBand) should inset deeper than equator ($equatorBand)", nearTopBand > equatorBand)
+        assertEquals(18f, equatorBand, 0.01f)
+        assertEquals(22f, RoundLayout.bandHorizontalDp(320f, 240f, topYDp = 10f, bottomYDp = 30f, minMarginDp = 22f, round = false), 0f)
+    }
 }

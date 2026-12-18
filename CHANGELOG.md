@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Added
+- Add shared watch UI control primitives in `WatchControls.kt` (`WatchActionButton`, `WatchCompactGridButton`, `WatchSectionHeader`, `WatchSegmentedSelector`, and `watchSliderColors`) plus `RoundLayout.bandHorizontalDp` chord-width calculation for round-watch bands.
+- Add in-place long-press delete confirmation on bookmark cards and day-indexed bar labels on `WeeklyReadingCard`.
 - Add deep FB2 and Markdown parsing with XML/BOM charset detection, footnote/binary filtering, ATX heading chapter extraction (skipping fenced code blocks), inline markdown cleanup with aligned UTF-16 offsets, and explicit chapter propagation in `BookStorage.import`.
 - Add `AutoScrollEngine` and `SeekPlanner` in `reading/`, wiring frame-driven auto-scroll (touch/crown/tap-to-pause and `ON_PAUSE`/`ON_STOP` shutdown), confirmation-gated `ReaderSeekOverlay`, immersive low-brightness footer hint with scroll avoidance, and lightweight time/battery reading status bar into `ReaderScreen`.
 - Add pure-black deep-red `NIGHT_RED` WCAG-compliant theme (`NightRed`), unified `ReaderFontResolver` with ADR-010 zero-bundle CJK system serif resolution, body text alignment (`START`/`JUSTIFY`), letter-spacing tuning, `enhancedClean` paragraph indentation with bidirectional projection mapping, and daily reading goal tracking (`15/30/60` min) with weekly summary progress.
@@ -15,6 +17,7 @@
 - Add `searching` state and title/author matching to cross-book search, debounced slider persistence and a 7-day reading summary card in Settings, and top-level quick actions and midnight day-refresh on the Shelf.
 
 ### Improved
+- Overhaul watch UI/UX layouts across Shelf, Reader, ReaderTools, ReaderSeek, RSVP, Chapters, Bookmarks, Search, Settings, LAN Transfer, and modal overlays: compact 4-icon quick grid + single-track segmented shelf filter so the first book card is visible on open, 2-row centered card long-press action panel, rounded reading viewport breathing space and translucent bottom bar, grouped tools overlay with visible progress track, one-screen seek overlay, deduplicated bookmark excerpts, 2-column/segmented settings selectors with live typography preview, framed QR + host/port split on Transfer, and scrim-backed `SwipeBack` dismissal.
 - Unify crown behavior across all scrollable screens and overlays (including empty Shelf, LAN Transfer, and Seek overlay) to continuous vertical scrolling, removing discrete `CrownFocusStepper`/`focusCrown` focus-wheel routing while retaining 0.5x + >=1px normalization, 24px gear haptics, and RSVP WPM damping.
 - Split oversized modules (`FormatParser`, `BackupManager`, `SearchSettingsScreen`, `ShelfScreen`, `ReaderScreen`, `HttpTransferServer`) into focused files; stream HTML/XHTML files in chunks and decode PalmDOC/MOBI records incrementally with extended East Asian/Cyrillic codepages (`936`/`54936`, `950`, `932`, `949`, `1200`, `1201`, `1251`) and chapter/pagebreak extraction.
 - Smooth `ReaderWindow` cross-window edge shifting (`planWindowShift`), switch `ReaderViewModel.state` to `SharingStarted.Eagerly`, and guard `savePosition`/`addBookmark` against concurrent deletion races and remote deletes.
@@ -34,6 +37,8 @@
 - Bridge Material 3 roles into Wear Compose, use compact theme/font choices, and expose custom controls and blocking overlays with accessibility semantics.
 
 ### Fixed
+- Sync `WearLocalContentColor` with `MaterialTheme.colorScheme.onBackground` in `WatchTheme` and `WatchScaffold` and apply explicit semantic text colors in `RsvpScreen` and `ReaderToolsOverlay`, fixing white-on-light invisible text in light display mode.
+- Center-align all watch button contents via `WatchActionButton`, replace `RsvpStage` overlapping footer overlay with a vertical 3-band layout, and fix `RsvpBottomControls` button sizing/circle shapes so all three controls render symmetrically without clipping or squashing.
 - Enable edge-to-edge display and hide system status/navigation bars on `WristActivity` / `WatchTheme` (with transient swipe reveal), and resolve `rememberRoundMetrics()` dimensions from `LocalWindowInfo.current.containerDpSize` so non-Wear round watch ROMs and emulators do not clip the viewport with system bars.
 - Fix `BackupManager` `UsableSpace` lint warnings using NIO `Files.getFileStore`, `TransferScreen` `UseKtx` bitmap warning, `LinearmotorHapticOutput` `PrivateApi` annotation with ADR-026 rationale, and `AndroidManifest.xml` `WearRecents`/`UnusedResources`/`DataExtractionRules` lint warnings (via `backup_rules.xml` and `data_extraction_rules.xml`).
 - Fix `HttpTransferServer` `ByteArrayOutputStream.toString(Charset)` API 33 call, `WatchScaffold` unused scaffold padding parameter, and `AndroidManifest.xml` watch feature lint error; move `server.start` and ZXing QR encoding off the main thread.

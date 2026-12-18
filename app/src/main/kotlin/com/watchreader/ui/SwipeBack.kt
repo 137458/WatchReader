@@ -20,6 +20,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -101,16 +103,23 @@ fun Modifier.swipeBack(
     )
 
     onSizeChanged { widthPx = it.width }
+        .drawWithContent {
+            val progress = SwipeBackPolicy.progress(animatedOffset, widthPx.toFloat())
+            if (progress > 0.005f) {
+                drawRect(Color.Black.copy(alpha = 0.28f * (1f - progress)))
+            }
+            drawContent()
+        }
         .graphicsLayer {
             val progress = SwipeBackPolicy.progress(animatedOffset, widthPx.toFloat())
             val scale = 1f - 0.10f * progress
             translationX = animatedOffset
             scaleX = scale
             scaleY = scale
-            alpha = 1f - 0.25f * progress
+            alpha = 1f - 0.22f * progress
             if (progress > 0.005f) {
                 clip = true
-                shape = RoundedCornerShape((progress * 120f).coerceAtLeast(24f).dp)
+                shape = RoundedCornerShape((progress * 120f).coerceAtLeast(28f).dp)
             }
         }
         .pointerInput(enabled, navigationKey, widthPx) {

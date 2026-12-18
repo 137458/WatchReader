@@ -44,6 +44,29 @@ object RoundLayout {
         return (((widthDp - chord) / 2f) + 6f).coerceIn(14f, widthDp * 0.3f)
     }
 
+    /**
+     * 计算指定垂直区间 `[topYDp, bottomYDp]` 在圆形表盘内最窄弦长对应的安全水平内收边距，
+     * 用于顶部状态栏与底部胶囊栏，确保控件四角不被表盘圆弧裁切。
+     */
+    fun bandHorizontalDp(
+        widthDp: Float,
+        heightDp: Float,
+        topYDp: Float,
+        bottomYDp: Float,
+        minMarginDp: Float = 16f,
+        round: Boolean = true
+    ): Float {
+        if (!round) return minMarginDp
+        val radius = min(widthDp, heightDp) / 2f
+        val safeTop = topYDp.coerceIn(0f, heightDp)
+        val safeBottom = bottomYDp.coerceIn(0f, heightDp)
+        val minChord = min(
+            chordWidth(widthDp, heightDp, radius, safeTop),
+            chordWidth(widthDp, heightDp, radius, safeBottom)
+        )
+        return (((widthDp - minChord) / 2f) + 4f).coerceIn(minMarginDp, widthDp * 0.34f)
+    }
+
     private fun chordWidth(width: Float, height: Float, radius: Float, y: Float): Float {
         val distance = abs(y - height / 2f)
         if (distance >= radius) return 0f

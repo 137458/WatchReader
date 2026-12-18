@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.wear.compose.material3.LocalContentColor as WearLocalContentColor
 import com.watchreader.device.RoundLayout
 
 @Composable
@@ -25,15 +27,18 @@ fun WatchScaffold(content: @Composable (PaddingValues) -> Unit) {
         )
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground
         ) {
-            Box(Modifier.fillMaxSize()) {
-                content(PaddingValues(
-                    start = inset.horizontal.dp,
-                    end = inset.horizontal.dp,
-                    top = inset.top.dp,
-                    bottom = inset.bottom.dp
-                ))
+            CompositionLocalProvider(WearLocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                Box(Modifier.fillMaxSize()) {
+                    content(PaddingValues(
+                        start = inset.horizontal.dp,
+                        end = inset.horizontal.dp,
+                        top = inset.top.dp,
+                        bottom = inset.bottom.dp
+                    ))
+                }
             }
         }
     }
@@ -59,7 +64,9 @@ fun rememberRoundMetrics(): RoundMetrics {
         listHorizontalDp = RoundLayout.listHorizontalDp(widthDp, heightDp, isRound),
         readingHorizontalDp = RoundLayout.readingHorizontalDp(widthDp, heightDp, isRound),
         topBarHorizontalDp = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 22f, isRound),
-        bottomBarHorizontalDp = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 32f, isRound)
+        bottomBarHorizontalDp = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 32f, isRound),
+        topStatusHorizontalDp = RoundLayout.bandHorizontalDp(widthDp, heightDp, topYDp = 10f, bottomYDp = 30f, minMarginDp = 18f, round = isRound),
+        bottomActionHorizontalDp = RoundLayout.bandHorizontalDp(widthDp, heightDp, topYDp = heightDp - 56f, bottomYDp = heightDp - 12f, minMarginDp = 20f, round = isRound)
     )
 }
 
@@ -70,5 +77,7 @@ data class RoundMetrics(
     val listHorizontalDp: Float,
     val readingHorizontalDp: Float,
     val topBarHorizontalDp: Float,
-    val bottomBarHorizontalDp: Float
+    val bottomBarHorizontalDp: Float,
+    val topStatusHorizontalDp: Float = topBarHorizontalDp,
+    val bottomActionHorizontalDp: Float = bottomBarHorizontalDp
 )

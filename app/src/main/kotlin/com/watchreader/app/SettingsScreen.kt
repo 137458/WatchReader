@@ -1,13 +1,14 @@
 package com.watchreader.app
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -17,20 +18,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.wear.compose.foundation.lazy.AutoCenteringParams
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
-import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
-import androidx.wear.compose.material3.ListSubHeader
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
-import androidx.wear.compose.material3.RadioButton as WearRadioButton
 import androidx.wear.compose.material3.Slider as WearSlider
 import androidx.wear.compose.material3.SwitchButton as WearSwitchButton
 import androidx.wear.compose.material3.Text
@@ -44,15 +43,20 @@ import com.watchreader.core.TapMode
 import com.watchreader.core.TextAlignMode
 import com.watchreader.device.GearVibration
 import com.watchreader.ui.CrownScalingList
+import com.watchreader.ui.WatchActionButton
+import com.watchreader.ui.WatchActionTone
+import com.watchreader.ui.WatchSectionHeader
+import com.watchreader.ui.WatchSegmentedSelector
 import com.watchreader.ui.rememberRoundMetrics
+import com.watchreader.ui.watchSliderColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * 阅读设置页：提供显示主题（含夜视）、字体（含宋体探测）、对齐、字距、段落净化、
- * 自动滚屏速度、每日阅读目标与近 7 日统计展示。
+ * 阅读设置页：顶部随表冠一体滚屏，以分段胶囊控件高密度展示主题、字体、排版、
+ * 自动滚速、阅读目标与近 7 日阅读统计。
  */
 @Composable
 internal fun Settings(
@@ -80,6 +84,11 @@ internal fun Settings(
         }
     }
     val previewFamily = remember(prefs.font) { resolveReaderFontFamily(prefs.font) }
+    val previewSample = if (prefs.enhancedClean) {
+        "\u3000\u3000山高月小，水落石出。清风徐来，水波不兴。预览 ${draftTextSize}sp · ${prefs.lineSpacing}x"
+    } else {
+        "山高月小，水落石出。清风徐来，水波不兴。预览 ${draftTextSize}sp · ${prefs.lineSpacing}x"
+    }
 
     Column(Modifier.fillMaxSize()) {
         Text(
@@ -87,14 +96,14 @@ internal fun Settings(
             Modifier
                 .fillMaxWidth()
                 .padding(
-                    start = metrics.topBarHorizontalDp.dp,
-                    end = metrics.topBarHorizontalDp.dp,
-                    top = 10.dp,
+                    start = metrics.topStatusHorizontalDp.dp,
+                    end = metrics.topStatusHorizontalDp.dp,
+                    top = 9.dp,
                     bottom = 2.dp
                 ),
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.primary,
-            style = WearMaterialTheme.typography.titleMedium
+            style = WearMaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
         )
         CrownScalingList(
             crown = crown,
@@ -102,37 +111,57 @@ internal fun Settings(
             vibration = vibration,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             showEdgeFade = true,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(
                 start = listHorizontal,
                 end = listHorizontal,
-                top = 4.dp,
+                top = 3.dp,
                 bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
             ),
-            autoCentering = AutoCenteringParams(itemIndex = 0)
+            autoCentering = null
         ) {
             settingsSwitchItems(prefs, model)
-            item(key = "pref-size-label") {
-                ListSubHeader {
-                    Text("字号 ${draftTextSize}sp", fontWeight = FontWeight.SemiBold)
+        item(key = "pref-size-label") {
+            WatchSectionHeader("字号 ${draftTextSize}sp")
+        }
+        item(key = "pref-size-slider") {
+            WearSlider(
+                value = draftTextSize.toFloat(),
+                onValueChange = { value -> draftTextSize = value.roundToInt() },
+                valueRange = 12f..26f,
+                steps = 13,
+                colors = watchSliderColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        item(key = "pref-typography-preview") {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "实时排版预览",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = WearMaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                    Text(
+                        "${draftTextSize}sp · ${prefs.lineSpacing}x",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = WearMaterialTheme.typography.labelSmall
+                    )
                 }
-            }
-            item(key = "pref-size-slider") {
-                WearSlider(
-                    value = draftTextSize.toFloat(),
-                    onValueChange = { value -> draftTextSize = value.roundToInt() },
-                    valueRange = 12f..26f,
-                    steps = 13,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            item(key = "pref-typography-preview") {
                 Text(
-                    "山高月小，水落石出。清风徐来，水波不兴。预览 ${draftTextSize}sp · ${prefs.lineSpacing}x",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    previewSample,
                     fontSize = draftTextSize.sp,
                     lineHeight = (draftTextSize * prefs.lineSpacing).sp,
                     fontFamily = previewFamily,
@@ -143,16 +172,30 @@ internal fun Settings(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            settingsChoiceSections(prefs, model)
-            item(key = "pref-weekly-summary") {
-                WeeklyReadingCard(summary = weeklySummary)
+        }
+        settingsChoiceSections(prefs, model)
+        item(key = "pref-stats-header") {
+            WatchSectionHeader("阅读统计与备份")
+        }
+        item(key = "pref-weekly-summary") {
+            WeeklyReadingCard(summary = weeklySummary)
+        }
+        item(key = "pref-backup-actions") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                WatchActionButton(
+                    label = "备份",
+                    onClick = backup,
+                    modifier = Modifier.weight(1f),
+                    tone = WatchActionTone.SURFACE
+                )
+                WatchActionButton(
+                    label = "恢复",
+                    onClick = restore,
+                    modifier = Modifier.weight(1f),
+                    tone = WatchActionTone.SURFACE
+                )
             }
-            item(key = "pref-backup-actions") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WearFilledTonalButton(backup, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("备份") }
-                    WearFilledTonalButton(restore, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("恢复") }
-                }
-            }
+        }
         }
     }
 }
@@ -316,17 +359,15 @@ private fun <T> ScalingLazyListScope.settingChoiceSection(
     onSelected: (T) -> Unit
 ) {
     item(key = "$keyPrefix-header") {
-        ListSubHeader {
-            Text(label, fontWeight = FontWeight.SemiBold)
-        }
+        WatchSectionHeader(label)
     }
-    items(choices.size, key = { "$keyPrefix-$it" }) { index ->
-        val (value, text) = choices[index]
-        WearRadioButton(
-            selected = matches(value, selected),
-            onSelect = { onSelected(value) },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    item(key = "$keyPrefix-options") {
+        WatchSegmentedSelector(
+            options = choices,
+            selectedOption = selected,
+            onSelect = onSelected,
+            itemRole = Role.RadioButton,
+            matches = matches
         )
     }
 }

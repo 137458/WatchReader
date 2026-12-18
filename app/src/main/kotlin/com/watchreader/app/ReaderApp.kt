@@ -12,16 +12,23 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -43,15 +50,14 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material3.Button as WearButton
-import androidx.wear.compose.material3.ButtonDefaults as WearButtonDefaults
-import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.Text
 import com.watchreader.core.Book
 import com.watchreader.core.ShelfFilter
 import com.watchreader.device.GearVibration
 import com.watchreader.device.LinearmotorHapticOutput
+import com.watchreader.ui.WatchActionButton
+import com.watchreader.ui.WatchActionTone
 import com.watchreader.ui.WatchMotion
 import com.watchreader.ui.WatchOverlay
 import com.watchreader.ui.WatchScaffold
@@ -85,7 +91,7 @@ fun ReaderApp(
     var readerTools by rememberSaveable { mutableStateOf(false) }
     var shelfFilter by rememberSaveable { mutableStateOf(ShelfFilter.ALL) }
     var pendingDelete by remember { mutableStateOf<Book?>(null) }
-    val shelfListState = rememberScalingLazyListState(initialCenterItemIndex = 1)
+    val shelfListState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val overlayVisible = progress.active || message != null || pendingDelete != null || restore != null
     val suspendedCrown = remember { MutableSharedFlow<Float>() }
     val pageCrown = if (overlayVisible) suspendedCrown else crown
@@ -313,7 +319,13 @@ fun ReaderApp(
             exit = fadeOut(tween(WatchMotion.DUR_FADE_OUT)) + scaleOut(tween(WatchMotion.DUR_CONTENT_EXIT), targetScale = 0.95f)
         ) {
             when {
-                progress.active -> WatchOverlay("正在导入", crown, state.preferences.haptics, vibration) {
+                progress.active -> WatchOverlay(
+                    title = "正在导入",
+                    crown = crown,
+                    hapticsEnabled = state.preferences.haptics,
+                    vibration = vibration,
+                    icon = Icons.Default.Add
+                ) {
                     item {
                         OverlayCard(progress.label)
                     }
@@ -322,9 +334,24 @@ fun ReaderApp(
                         else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(26.dp)) }
                     }
                 }
-                message != null -> WatchOverlay("提示", crown, state.preferences.haptics, vibration, model::clearMessage) {
+                message != null -> WatchOverlay(
+                    title = "提示",
+                    crown = crown,
+                    hapticsEnabled = state.preferences.haptics,
+                    vibration = vibration,
+                    onDismiss = model::clearMessage,
+                    icon = Icons.Default.Info
+                ) {
                     item { OverlayCard(message.orEmpty()) }
-                    item { WearButton(model::clearMessage, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("知道了") } }
+                    item {
+                        WatchActionButton(
+                            label = "知道了",
+                            onClick = model::clearMessage,
+                            modifier = Modifier.fillMaxWidth(),
+                            tone = WatchActionTone.PRIMARY,
+                            icon = Icons.Default.Check
+                        )
+                    }
                 }
                 pendingDelete != null -> {
                     val book = pendingDelete!!
@@ -334,29 +361,64 @@ fun ReaderApp(
                         hapticsEnabled = state.preferences.haptics,
                         vibration = vibration,
                         onDismiss = { pendingDelete = null },
-                        accentColor = MaterialTheme.colorScheme.error
+                        accentColor = MaterialTheme.colorScheme.error,
+                        icon = Icons.Default.Delete
                     ) {
                         item { OverlayCard("将删除《${book.title}》以及阅读进度和全部书签。") }
                         item {
-                            WearButton(
+                            WatchActionButton(
+                                label = "确认删除",
                                 onClick = { pendingDelete = null; model.delete(book) },
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                colors = WearButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError
-                                )
-                            ) { Text("确认删除") }
+                                modifier = Modifier.fillMaxWidth(),
+                                tone = WatchActionTone.DESTRUCTIVE,
+                                icon = Icons.Default.Delete
+                            )
                         }
-                        item { WearFilledTonalButton({ pendingDelete = null }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("取消") } }
+                        item {
+                            WatchActionButton(
+                                label = "取消",
+                                onClick = { pendingDelete = null },
+                                modifier = Modifier.fillMaxWidth(),
+                                tone = WatchActionTone.OUTLINED
+                            )
+                        }
                     }
                 }
                 restore != null -> {
                     val preview = restore!!
-                    WatchOverlay("恢复备份", crown, state.preferences.haptics, vibration, model::cancelRestore) {
+                    WatchOverlay(
+                        title = "恢复备份",
+                        crown = crown,
+                        hapticsEnabled = state.preferences.haptics,
+                        vibration = vibration,
+                        onDismiss = model::cancelRestore,
+                        icon = Icons.Default.Refresh
+                    ) {
                         item { OverlayCard("包含 ${preview.state.books.size} 本书，其中 ${preview.duplicateIds.size} 本将合并现有记录。") }
-                        item { WearButton({ model.confirmRestore(true) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("恢复书籍和设置") } }
-                        item { WearFilledTonalButton({ model.confirmRestore(false) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("只恢复书籍") } }
-                        item { WearFilledTonalButton(model::cancelRestore, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("取消") } }
+                        item {
+                            WatchActionButton(
+                                label = "恢复书籍和设置",
+                                onClick = { model.confirmRestore(true) },
+                                modifier = Modifier.fillMaxWidth(),
+                                tone = WatchActionTone.PRIMARY
+                            )
+                        }
+                        item {
+                            WatchActionButton(
+                                label = "只恢复书籍",
+                                onClick = { model.confirmRestore(false) },
+                                modifier = Modifier.fillMaxWidth(),
+                                tone = WatchActionTone.SURFACE
+                            )
+                        }
+                        item {
+                            WatchActionButton(
+                                label = "取消",
+                                onClick = model::cancelRestore,
+                                modifier = Modifier.fillMaxWidth(),
+                                tone = WatchActionTone.OUTLINED
+                            )
+                        }
                     }
                 }
             }
@@ -376,8 +438,9 @@ private fun OverlayCard(text: String) {
         text = text,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(18.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         style = WearMaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface,

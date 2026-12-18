@@ -3,6 +3,7 @@ package com.watchreader.app
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme as M3MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -51,11 +57,13 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.wear.compose.material3.FilledIconButton
 import androidx.wear.compose.material3.IconButton
+import androidx.wear.compose.material3.IconButtonDefaults
 import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.watchreader.core.Preferences
 import com.watchreader.device.GearVibration
+import com.watchreader.device.RoundLayout
 import com.watchreader.reading.ReadingSessionTracker
 import com.watchreader.reading.Rsvp
 import com.watchreader.reading.RsvpCrownInput
@@ -223,8 +231,20 @@ fun RsvpScreen(
         tokens.isEmpty() -> 0f
         else -> ((index + 1).toFloat() / tokens.size).coerceIn(0f, 1f)
     }
-    val topPadding = pad.calculateTopPadding().coerceAtLeast(12.dp)
-    val bottomPadding = pad.calculateBottomPadding().coerceAtLeast(10.dp)
+    val topPadding = (pad.calculateTopPadding() - 26.dp).coerceAtLeast(14.dp)
+    val bottomPadding = (pad.calculateBottomPadding() - 40.dp).coerceAtLeast(12.dp)
+    val rsvpTopHorizontal = RoundLayout.arcEdgeHorizontalDp(
+        widthDp = metrics.widthDp,
+        heightDp = metrics.heightDp,
+        edgeOffsetDp = 24f,
+        round = metrics.isRound
+    )
+    val rsvpBottomHorizontal = RoundLayout.arcEdgeHorizontalDp(
+        widthDp = metrics.widthDp,
+        heightDp = metrics.heightDp,
+        edgeOffsetDp = 38f,
+        round = metrics.isRound
+    )
 
     Column(
         Modifier
@@ -238,7 +258,7 @@ fun RsvpScreen(
             index = index,
             tokenCount = tokens.size,
             progress = progress,
-            horizontalDp = metrics.topBarHorizontalDp
+            horizontalDp = rsvpTopHorizontal
         )
 
         RsvpStage(
@@ -261,7 +281,7 @@ fun RsvpScreen(
 
         RsvpBottomControls(
             playing = playing,
-            horizontalDp = metrics.bottomBarHorizontalDp,
+            horizontalDp = rsvpBottomHorizontal,
             onBack = {
                 flushPosition(currentPosition)
                 flushSession()
@@ -299,7 +319,7 @@ private fun RsvpTopStatus(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalDp.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -308,17 +328,17 @@ private fun RsvpTopStatus(
         ) {
             Text(
                 "$rate WPM",
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.labelLarge,
+                color = M3MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 maxLines = 1
             )
             Text(
                 if (tokenCount == 0) "0 / 0" else "${index + 1} / $tokenCount",
                 Modifier
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .padding(horizontal = 7.dp, vertical = 1.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    .background(M3MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                color = M3MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1
             )
@@ -326,16 +346,16 @@ private fun RsvpTopStatus(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(2.dp)
+                .height(3.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .background(M3MaterialTheme.colorScheme.surfaceContainerHighest)
         ) {
             Box(
                 Modifier
                     .fillMaxWidth(progress)
-                    .height(2.dp)
+                    .height(3.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
+                    .background(M3MaterialTheme.colorScheme.primary)
             )
         }
     }
@@ -352,43 +372,55 @@ private fun RsvpStage(
 ) {
     val stageBorderColor by animateColorAsState(
         targetValue = if (playing) {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            M3MaterialTheme.colorScheme.outlineVariant
         } else {
-            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.8f)
+            M3MaterialTheme.colorScheme.tertiary
         },
         animationSpec = tween(WatchMotion.DUR_CONTENT_CHANGE),
         label = "rsvp-stage-border"
     )
+    val reticleColor = M3MaterialTheme.colorScheme.tertiary.copy(alpha = 0.72f)
 
-    Box(
+    Column(
         modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalDp.dp)
             .clip(RoundedCornerShape(22.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(M3MaterialTheme.colorScheme.surfaceContainer)
             .border(BorderStroke(1.dp, stageBorderColor), RoundedCornerShape(22.dp))
             .clickable(
                 role = Role.Button,
                 onClickLabel = if (playing) "暂停闪读" else "继续闪读",
                 onClick = onTogglePlay
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(
-                Modifier
-                    .width(2.dp)
-                    .height(8.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f))
             )
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Box(
+            Modifier
+                .width(2.dp)
+                .height(7.dp)
+                .clip(CircleShape)
+                .background(reticleColor)
+        )
+
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
             if (currentToken != null) {
                 val word = currentToken.text
                 val focus = Rsvp.focusIndex(currentToken).coerceIn(0, (word.length - 1).coerceAtLeast(0))
-                val focusColor = MaterialTheme.colorScheme.tertiary
+                val focusColor = M3MaterialTheme.colorScheme.tertiary
+                val wordFontSize = when {
+                    word.length <= 2 -> 28.sp
+                    word.length <= 4 -> 24.sp
+                    word.length <= 6 -> 20.sp
+                    else -> 18.sp
+                }
                 val styled = buildAnnotatedString {
                     append(word)
                     if (word.isNotEmpty()) {
@@ -401,42 +433,55 @@ private fun RsvpStage(
                 }
                 Text(
                     text = styled,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("rsvp-word"),
                     textAlign = TextAlign.Center,
+                    color = M3MaterialTheme.colorScheme.onSurface,
                     fontFamily = fontFamily,
-                    fontSize = 26.sp,
+                    fontSize = wordFontSize,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             } else {
                 Text(
                     "没有可读文本",
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     textAlign = TextAlign.Center,
-                    fontSize = 18.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontSize = 17.sp,
+                    color = M3MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             Box(
                 Modifier
                     .width(2.dp)
-                    .height(8.dp)
+                    .height(7.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f))
+                    .background(reticleColor)
+            )
+            Text(
+                if (playing) "表冠调速 · 点按暂停" else "已暂停 · 点按继续",
+                modifier = Modifier
+                    .testTag("rsvp-hint")
+                    .clip(CircleShape)
+                    .background(
+                        if (playing) M3MaterialTheme.colorScheme.surfaceContainerLow
+                        else M3MaterialTheme.colorScheme.tertiaryContainer
+                    )
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (playing) {
+                    M3MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    M3MaterialTheme.colorScheme.onTertiaryContainer
+                },
+                maxLines = 1
             )
         }
-        Text(
-            if (playing) "表冠调速 · 点按暂停" else "已暂停 · 点按继续",
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 6.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = if (playing) {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-            } else {
-                MaterialTheme.colorScheme.tertiary
-            }
-        )
     }
 }
 
@@ -452,27 +497,61 @@ private fun RsvpBottomControls(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalDp.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
             onClick = onBack,
-            modifier = Modifier.size(48.dp).semantics { contentDescription = "返回正文" }
+            modifier = Modifier.size(48.dp).semantics { contentDescription = "返回正文" },
+            shapes = IconButtonDefaults.shapes(CircleShape),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = M3MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = M3MaterialTheme.colorScheme.onSurface
+            ),
+            border = BorderStroke(0.8.dp, M3MaterialTheme.colorScheme.outlineVariant)
         ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = LocalContentColor.current)
         }
         IconButton(
             onClick = onRewind,
-            modifier = Modifier.size(48.dp).semantics { contentDescription = "回退五词" }
+            modifier = Modifier.size(48.dp).semantics { contentDescription = "回退五词" },
+            shapes = IconButtonDefaults.shapes(CircleShape),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = M3MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = M3MaterialTheme.colorScheme.onSurface
+            ),
+            border = BorderStroke(0.8.dp, M3MaterialTheme.colorScheme.outlineVariant)
         ) {
-            Text("-5", style = MaterialTheme.typography.labelLarge)
+            Text(
+                "-5",
+                color = LocalContentColor.current,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+            )
         }
         FilledIconButton(
             onClick = onTogglePlay,
-            modifier = Modifier.size(48.dp).semantics { contentDescription = if (playing) "暂停" else "继续" }
+            modifier = Modifier.size(48.dp).semantics { contentDescription = if (playing) "暂停" else "继续" },
+            shapes = IconButtonDefaults.shapes(CircleShape),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = M3MaterialTheme.colorScheme.primary,
+                contentColor = M3MaterialTheme.colorScheme.onPrimary
+            )
         ) {
-            if (playing) Text("||", style = MaterialTheme.typography.titleMedium)
-            else Icon(Icons.Default.PlayArrow, contentDescription = null, tint = LocalContentColor.current)
+            if (playing) {
+                val glyphColor = LocalContentColor.current
+                Canvas(Modifier.size(16.dp)) {
+                    val barW = size.width * 0.26f
+                    val barH = size.height * 0.78f
+                    val top = (size.height - barH) / 2f
+                    val left1 = size.width * 0.18f
+                    val left2 = size.width - left1 - barW
+                    val radius = CornerRadius(barW / 2f, barW / 2f)
+                    drawRoundRect(glyphColor, Offset(left1, top), Size(barW, barH), radius)
+                    drawRoundRect(glyphColor, Offset(left2, top), Size(barW, barH), radius)
+                }
+            } else {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = LocalContentColor.current)
+            }
         }
     }
 }

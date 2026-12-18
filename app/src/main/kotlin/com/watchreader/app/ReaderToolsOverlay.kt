@@ -1,16 +1,24 @@
 package com.watchreader.app
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -21,13 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.wear.compose.foundation.lazy.AutoCenteringParams
-import androidx.wear.compose.material3.Button as WearButton
-import androidx.wear.compose.material3.ButtonDefaults as WearButtonDefaults
-import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
-import androidx.wear.compose.material3.LinearProgressIndicator as WearLinearProgressIndicator
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
-import androidx.wear.compose.material3.OutlinedButton as WearOutlinedButton
 import androidx.wear.compose.material3.Text
 import com.watchreader.core.DisplayMode
 import com.watchreader.core.Preferences
@@ -35,6 +37,10 @@ import com.watchreader.core.TapMode
 import com.watchreader.core.TextAlignMode
 import com.watchreader.device.GearVibration
 import com.watchreader.ui.CrownScalingList
+import com.watchreader.ui.WatchActionButton
+import com.watchreader.ui.WatchActionTone
+import com.watchreader.ui.WatchCompactGridButton
+import com.watchreader.ui.WatchSectionHeader
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 private val AUTO_SCROLL_SPEED_STEPS = listOf(24, 36, 54, 78)
@@ -103,12 +109,13 @@ internal fun ReaderToolsOverlay(
         vibration = vibration,
         modifier = Modifier.fillMaxSize(),
         showEdgeFade = true,
-        autoCentering = AutoCenteringParams(itemIndex = 1),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        autoCentering = null,
         contentPadding = PaddingValues(
             start = listHorizontal,
             end = listHorizontal,
-            top = (pad.calculateTopPadding() - 16.dp).coerceAtLeast(18.dp),
-            bottom = (pad.calculateBottomPadding() - 16.dp).coerceAtLeast(20.dp)
+            top = (pad.calculateTopPadding() - 22.dp).coerceAtLeast(18.dp),
+            bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
         )
     ) {
         item(key = "tools-title") {
@@ -117,138 +124,150 @@ internal fun ReaderToolsOverlay(
                 Modifier.fillMaxWidth().padding(vertical = 2.dp),
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.primary,
-                style = WearMaterialTheme.typography.titleMedium
+                style = WearMaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
             )
         }
         item(key = "tools-chapter") {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
                     chapterTitle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    style = WearMaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = WearMaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
                 )
-                WearLinearProgressIndicator(
+                LinearProgressIndicator(
                     progress = { (percent / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                 )
-                Text(
-                    "$percent% · ${open.book.bookmarks.size} 个书签",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = WearMaterialTheme.typography.labelSmall
-                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "$percent%",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = WearMaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Text(
+                        "${open.book.bookmarks.size} 个书签",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = WearMaterialTheme.typography.labelSmall
+                    )
+                }
             }
         }
         item(key = "tools-resume") {
-            WearButton(
+            WatchActionButton(
+                label = "继续阅读",
                 onClick = onResume,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) { Text("继续阅读") }
+                modifier = Modifier.fillMaxWidth(),
+                tone = WatchActionTone.PRIMARY,
+                icon = Icons.Default.PlayArrow
+            )
         }
         item(key = "tools-nav-1") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WearFilledTonalButton(chapters, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("目录") }
-                WearFilledTonalButton(bookmarks, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("书签") }
+                WatchCompactGridButton("目录", Icons.Default.Menu, chapters, Modifier.weight(1f))
+                WatchCompactGridButton("书签", Icons.Default.Star, bookmarks, Modifier.weight(1f))
             }
         }
         item(key = "tools-nav-2") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WearFilledTonalButton(rsvp, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("闪读") }
-                WearFilledTonalButton(searchInBook, Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Text("书内搜索", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                WatchCompactGridButton("闪读", Icons.Default.PlayArrow, rsvp, Modifier.weight(1f))
+                WatchCompactGridButton("书内搜索", Icons.Default.Search, searchInBook, Modifier.weight(1f))
             }
         }
         item(key = "tools-autoscroll-seek") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WearFilledTonalButton(
+                WatchActionButton(
+                    label = if (autoScrollActive) "滚屏·开" else "自动滚屏",
                     onClick = onToggleAutoScroll,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    colors = if (autoScrollActive) {
-                        WearButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    } else {
-                        WearButtonDefaults.filledTonalButtonColors()
-                    }
-                ) {
-                    Text(if (autoScrollActive) "滚屏·开" else "自动滚屏", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                WearFilledTonalButton(
+                    modifier = Modifier.weight(1f),
+                    tone = if (autoScrollActive) WatchActionTone.TONAL else WatchActionTone.SURFACE,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                )
+                WatchActionButton(
+                    label = "快速寻道",
                     onClick = onOpenSeek,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("快速寻道", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    modifier = Modifier.weight(1f),
+                    tone = WatchActionTone.SURFACE,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                )
             }
+        }
+        item(key = "tools-section-typo") {
+            WatchSectionHeader("排版与显示")
         }
         item(key = "tools-theme-scrollspeed") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WearFilledTonalButton(
+                WatchActionButton(
+                    label = displayLabel,
                     onClick = { model.updatePreferences { it.copy(display = nextDisplay) } },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text(displayLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                WearFilledTonalButton(
+                    modifier = Modifier.weight(1f),
+                    tone = WatchActionTone.SURFACE,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                )
+                WatchActionButton(
+                    label = "滚速·$speedLabel",
                     onClick = { model.updatePreferences { it.copy(autoScrollSpeed = nextSpeed) } },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("滚速·$speedLabel", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    modifier = Modifier.weight(1f),
+                    tone = WatchActionTone.SURFACE,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                )
             }
         }
         item(key = "tools-align-clean") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WearFilledTonalButton(
+                WatchActionButton(
+                    label = if (prefs.textAlign == TextAlignMode.JUSTIFY) "两端对齐" else "左对齐",
                     onClick = {
                         val nextAlign = if (prefs.textAlign == TextAlignMode.START) TextAlignMode.JUSTIFY else TextAlignMode.START
                         model.updatePreferences { it.copy(textAlign = nextAlign) }
                     },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) {
-                    Text(
-                        if (prefs.textAlign == TextAlignMode.JUSTIFY) "两端对齐" else "左对齐",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                WearFilledTonalButton(
+                    modifier = Modifier.weight(1f),
+                    tone = WatchActionTone.SURFACE,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                )
+                WatchActionButton(
+                    label = if (prefs.enhancedClean) "缩进·开" else "首行缩进",
                     onClick = { model.updatePreferences { it.copy(enhancedClean = !it.enhancedClean) } },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    colors = if (prefs.enhancedClean) {
-                        WearButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    } else {
-                        WearButtonDefaults.filledTonalButtonColors()
-                    }
-                ) {
-                    Text(if (prefs.enhancedClean) "缩进·开" else "首行缩进", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                    modifier = Modifier.weight(1f),
+                    tone = if (prefs.enhancedClean) WatchActionTone.TONAL else WatchActionTone.SURFACE,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                )
             }
         }
         item(key = "tools-toggles") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WearFilledTonalButton(
+                WatchActionButton(
+                    label = if (immersive) "沉浸·开" else "沉浸阅读",
                     onClick = onToggleImmersive,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    colors = if (immersive) {
-                        WearButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    } else {
-                        WearButtonDefaults.filledTonalButtonColors()
-                    }
-                ) { Text(if (immersive) "沉浸·开" else "沉浸阅读", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                WearFilledTonalButton(
+                    modifier = Modifier.weight(1f),
+                    tone = if (immersive) WatchActionTone.TONAL else WatchActionTone.SURFACE,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                )
+                WatchActionButton(
+                    label = tapLabel,
                     onClick = { model.updatePreferences { it.copy(tapMode = nextTap) } },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text(tapLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    modifier = Modifier.weight(1f),
+                    tone = WatchActionTone.SURFACE,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                )
             }
         }
         item(key = "tools-fontsize") {
@@ -257,38 +276,51 @@ internal fun ReaderToolsOverlay(
                     .fillMaxWidth()
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                WearFilledTonalButton(
+                WatchActionButton(
+                    label = "A-",
                     onClick = { model.updatePreferences { it.copy(textSize = it.textSize - 1) } },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    enabled = prefs.textSize > 12
-                ) { Text("A-") }
+                    modifier = Modifier.weight(1f),
+                    tone = WatchActionTone.SURFACE,
+                    enabled = prefs.textSize > 12,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                )
                 Text(
                     "${prefs.textSize}sp",
                     modifier = Modifier.padding(horizontal = 6.dp),
-                    style = WearMaterialTheme.typography.labelLarge,
+                    style = WearMaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.primary
                 )
-                WearFilledTonalButton(
+                WatchActionButton(
+                    label = "A+",
                     onClick = { model.updatePreferences { it.copy(textSize = it.textSize + 1) } },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    enabled = prefs.textSize < 26
-                ) { Text("A+") }
+                    modifier = Modifier.weight(1f),
+                    tone = WatchActionTone.SURFACE,
+                    enabled = prefs.textSize < 26,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                )
             }
         }
         item(key = "tools-jump") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WearOutlinedButton(
+                WatchActionButton(
+                    label = "回到开头",
                     onClick = onJumpStart,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("回到开头", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                WearOutlinedButton(
+                    modifier = Modifier.weight(1f),
+                    tone = WatchActionTone.OUTLINED,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                )
+                WatchActionButton(
+                    label = "跳到末尾",
                     onClick = onJumpEnd,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("跳到末尾", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    modifier = Modifier.weight(1f),
+                    tone = WatchActionTone.OUTLINED,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                )
             }
         }
     }

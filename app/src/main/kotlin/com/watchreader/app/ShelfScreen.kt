@@ -2,23 +2,23 @@ package com.watchreader.app
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -33,23 +33,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.wear.compose.foundation.lazy.AutoCenteringParams
 import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.FilledTonalButton
-import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.Text
 import com.watchreader.core.Book
@@ -61,6 +54,10 @@ import com.watchreader.core.ShelfFilter
 import com.watchreader.core.SortMode
 import com.watchreader.device.GearVibration
 import com.watchreader.ui.CrownScalingList
+import com.watchreader.ui.WatchActionButton
+import com.watchreader.ui.WatchActionTone
+import com.watchreader.ui.WatchCompactGridButton
+import com.watchreader.ui.WatchSegmentedSelector
 import com.watchreader.ui.rememberRoundMetrics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -118,7 +115,7 @@ internal fun Shelf(
     open: (Book) -> Unit,
     delete: (Book) -> Unit,
     sortMode: SortMode = SortMode.RECENT,
-    state: ScalingLazyListState = rememberScalingLazyListState(initialCenterItemIndex = 1),
+    state: ScalingLazyListState = rememberScalingLazyListState(initialCenterItemIndex = 0),
     filter: ShelfFilter = ShelfFilter.ALL,
     onFilterChange: (ShelfFilter) -> Unit = {},
     onTogglePin: (Book) -> Unit = {},
@@ -134,9 +131,7 @@ internal fun Shelf(
     }
 
     LaunchedEffect(books.isEmpty()) {
-        if (books.isEmpty()) {
-            state.scrollToItem(1)
-        }
+        state.scrollToItem(0)
     }
 
     CrownScalingList(
@@ -148,81 +143,144 @@ internal fun Shelf(
         contentPadding = PaddingValues(
             start = horizontalPad,
             end = horizontalPad,
-            top = if (books.isEmpty()) {
-                (pad.calculateTopPadding() - 16.dp).coerceAtLeast(18.dp)
-            } else {
-                (pad.calculateTopPadding() - 24.dp).coerceAtLeast(14.dp)
-            },
+            top = (pad.calculateTopPadding() - 28.dp).coerceAtLeast(12.dp),
             bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
         ),
         rotaryEnabled = true,
-        verticalArrangement = Arrangement.spacedBy(if (books.isEmpty()) 6.dp else 4.dp),
-        autoCentering = if (books.isEmpty()) AutoCenteringParams(itemIndex = 0) else null,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        autoCentering = null,
         state = state
     ) {
         item(key = "shelf-header") {
-            Column(
-                Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    "WatchReader",
-                    style = WearMaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1
-                )
-                Text(
-                    if (books.isEmpty()) "今日阅读 $todayMinutes 分" else "今日 $todayMinutes 分 · ${books.size} 本",
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    style = WearMaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
+            if (books.isEmpty()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 1.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        "WatchReader",
+                        style = WearMaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1
+                    )
+                    Text(
+                        "今日阅读 $todayMinutes 分",
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 1.dp),
+                        style = WearMaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            } else {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 1.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "WatchReader",
+                        style = WearMaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1
+                    )
+                    Text(
+                        "今日 $todayMinutes 分 · ${books.size} 本",
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                            .padding(horizontal = 7.dp, vertical = 1.dp),
+                        style = WearMaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
             }
         }
 
         if (books.isEmpty()) {
             item(key = "actions-primary") {
-                ShelfActionPairRow(
-                    leftLabel = "导入", leftIcon = Icons.Default.Add, onLeftClick = import,
-                    rightLabel = "搜索", rightIcon = Icons.Default.Search, onRightClick = search
-                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WatchActionButton(
+                        label = "传书",
+                        onClick = transfer,
+                        modifier = Modifier.weight(1f),
+                        tone = WatchActionTone.TONAL,
+                        icon = Icons.Default.Share
+                    )
+                    WatchActionButton(
+                        label = "导入",
+                        onClick = import,
+                        modifier = Modifier.weight(1f),
+                        tone = WatchActionTone.SURFACE,
+                        icon = Icons.Default.Add
+                    )
+                }
             }
             item(key = "actions-secondary-empty") {
-                ShelfActionPairRow(
-                    leftLabel = "传书", leftIcon = null, onLeftClick = transfer,
-                    rightLabel = "设置", rightIcon = Icons.Default.Settings, onRightClick = settings
-                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WatchActionButton(
+                        label = "搜索",
+                        onClick = search,
+                        modifier = Modifier.weight(1f),
+                        tone = WatchActionTone.SURFACE,
+                        icon = Icons.Default.Search
+                    )
+                    WatchActionButton(
+                        label = "设置",
+                        onClick = settings,
+                        modifier = Modifier.weight(1f),
+                        tone = WatchActionTone.SURFACE,
+                        icon = Icons.Default.Settings
+                    )
+                }
             }
             item(key = "empty-hint") {
                 ShelfEmptyHintCard()
             }
             item(key = "actions-backup-empty") {
-                ShelfActionPairRow(
-                    leftLabel = "备份", leftIcon = null, onLeftClick = backup,
-                    rightLabel = "恢复", rightIcon = null, onRightClick = restore
-                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WatchActionButton(
+                        label = "备份",
+                        onClick = backup,
+                        modifier = Modifier.weight(1f),
+                        tone = WatchActionTone.OUTLINED
+                    )
+                    WatchActionButton(
+                        label = "恢复",
+                        onClick = restore,
+                        modifier = Modifier.weight(1f),
+                        tone = WatchActionTone.OUTLINED
+                    )
+                }
             }
         } else {
             item(key = "actions-populated-row") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ShelfCompactActionChip("导入", import, Modifier.weight(1f))
-                    ShelfCompactActionChip("搜索", search, Modifier.weight(1f))
-                    ShelfCompactActionChip("传书", transfer, Modifier.weight(1f))
-                    ShelfCompactActionChip("设置", settings, Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    WatchCompactGridButton("导入", Icons.Default.Add, import, Modifier.weight(1f))
+                    WatchCompactGridButton("搜索", Icons.Default.Search, search, Modifier.weight(1f))
+                    WatchCompactGridButton("传书", Icons.Default.Share, transfer, Modifier.weight(1f))
+                    WatchCompactGridButton("设置", Icons.Default.Settings, settings, Modifier.weight(1f))
                 }
             }
             item(key = "shelf-filter-bar") {
-                ShelfFilterBar(
-                    activeFilter = activeFilter,
+                WatchSegmentedSelector(
+                    options = SHELF_FILTER_OPTIONS,
+                    selectedOption = activeFilter,
                     onSelect = { next ->
                         activeFilter = next
                         onFilterChange(next)
-                    }
+                    },
+                    itemRole = Role.Tab
                 )
             }
             if (orderedBooks.isEmpty()) {
@@ -230,11 +288,12 @@ internal fun Shelf(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(18.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             "当前筛选下没有书籍",
@@ -242,18 +301,15 @@ internal fun Shelf(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
-                        FilledTonalButton(
+                        WatchActionButton(
+                            label = "显示全部",
                             onClick = {
                                 activeFilter = ShelfFilter.ALL
                                 onFilterChange(ShelfFilter.ALL)
                             },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .semantics { role = Role.Button }
-                        ) {
-                            Text("显示全部")
-                        }
+                            modifier = Modifier.fillMaxWidth(),
+                            tone = WatchActionTone.TONAL
+                        )
                     }
                 }
             } else {
@@ -277,10 +333,17 @@ internal fun Shelf(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(importing.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = WearMaterialTheme.typography.labelMedium)
+                    Text(
+                        importing.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = WearMaterialTheme.typography.labelMedium
+                    )
                     LinearProgressIndicator(
                         progress = { if (importing.total > 0) importing.done.toFloat() / importing.total else 0f },
                         modifier = Modifier.fillMaxWidth()
@@ -292,159 +355,44 @@ internal fun Shelf(
 }
 
 @Composable
-private fun ShelfActionPairRow(
-    leftLabel: String,
-    leftIcon: ImageVector?,
-    onLeftClick: () -> Unit,
-    rightLabel: String,
-    rightIcon: ImageVector?,
-    onRightClick: () -> Unit
-) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ShelfActionPill(leftLabel, leftIcon, onLeftClick, Modifier.weight(1f))
-        ShelfActionPill(rightLabel, rightIcon, onRightClick, Modifier.weight(1f))
-    }
-}
-
-@Composable
 private fun ShelfEmptyHintCard() {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text("还没有书", style = WearMaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Icon(
+            imageVector = Icons.Default.Star,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.primary
+        )
         Text(
-            "支持 TXT · MD · HTML · FB2 · EPUB · MOBI · PRC · AZW",
+            "还没有书",
+            style = WearMaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            "可通过无线传书或本地导入添加电子书",
             style = WearMaterialTheme.typography.labelSmall,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-    }
-}
-
-@Composable
-private fun ShelfCompactActionChip(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    FilledTonalButton(
-        onClick = onClick,
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .semantics { role = Role.Button },
-        shape = CircleShape,
-        colors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 6.dp)
-    ) {
         Text(
-            label,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = WearMaterialTheme.typography.labelSmall
+            "支持 TXT · MD · HTML · FB2 · EPUB · MOBI · PRC · AZW",
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            style = WearMaterialTheme.typography.labelSmall,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-    }
-}
-
-@Composable
-private fun ShelfFilterBar(
-    activeFilter: ShelfFilter,
-    onSelect: (ShelfFilter) -> Unit
-) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        SHELF_FILTER_OPTIONS.forEach { (option, label) ->
-            val isSelected = activeFilter == option
-            FilledTonalButton(
-                onClick = { onSelect(option) },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .semantics {
-                        role = Role.Tab
-                        selected = isSelected
-                    },
-                shape = CircleShape,
-                colors = if (isSelected) {
-                    ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                } else {
-                    ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                border = if (isSelected) {
-                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-                } else {
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                },
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    label,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = WearMaterialTheme.typography.labelSmall
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShelfActionPill(
-    label: String,
-    icon: ImageVector?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    FilledTonalButton(
-        onClick = onClick,
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .semantics { role = Role.Button },
-        shape = CircleShape,
-        colors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-    ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                    tint = LocalContentColor.current
-                )
-                Spacer(Modifier.width(4.dp))
-            }
-            Text(
-                label,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = WearMaterialTheme.typography.labelLarge
-            )
-        }
     }
 }
