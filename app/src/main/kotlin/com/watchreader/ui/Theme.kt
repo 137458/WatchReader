@@ -1,11 +1,13 @@
 package com.watchreader.ui
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import com.watchreader.core.DisplayMode
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.MotionScheme
 
@@ -119,11 +121,82 @@ private val Light = lightColorScheme(
     onTertiaryFixedVariant = Color(0xFF402D00)
 )
 
+/**
+ * 纯黑深红低蓝光夜视色彩档：OLED 息屏黑底与高对比度暖红阶前景，
+ * 满足 WCAG 4.5+ 可读对比度并补齐 Material 3 全量色彩角色。
+ */
+private val NightRed = darkColorScheme(
+    primary = Color(0xFFFF7A66),
+    onPrimary = Color(0xFF330502),
+    primaryContainer = Color(0xFF5C140E),
+    onPrimaryContainer = Color(0xFFFFCEC6),
+    inversePrimary = Color(0xFF8C1D14),
+    secondary = Color(0xFFE58C60),
+    onSecondary = Color(0xFF301003),
+    secondaryContainer = Color(0xFF52200D),
+    onSecondaryContainer = Color(0xFFFFD6C2),
+    tertiary = Color(0xFFE8A45C),
+    onTertiary = Color(0xFF331B02),
+    tertiaryContainer = Color(0xFF573208),
+    onTertiaryContainer = Color(0xFFFFDFBA),
+    background = Color.Black,
+    onBackground = Color(0xFFFFB5A7),
+    surface = Color(0xFF0E0202),
+    onSurface = Color(0xFFFFB5A7),
+    surfaceVariant = Color(0xFF2A0B0A),
+    onSurfaceVariant = Color(0xFFD98779),
+    surfaceTint = Color(0xFFFF7A66),
+    inverseSurface = Color(0xFFFFDAD3),
+    inverseOnSurface = Color(0xFF2B0705),
+    error = Color(0xFFFF6E6E),
+    onError = Color(0xFF380000),
+    errorContainer = Color(0xFF6B0F0F),
+    onErrorContainer = Color(0xFFFFD6D6),
+    outline = Color(0xFF9E554B),
+    outlineVariant = Color(0xFF4F221C),
+    scrim = Color.Black,
+    surfaceBright = Color(0xFF421212),
+    surfaceDim = Color(0xFF0A0101),
+    surfaceContainer = Color(0xFF1D0606),
+    surfaceContainerHigh = Color(0xFF280909),
+    surfaceContainerHighest = Color(0xFF340D0D),
+    surfaceContainerLow = Color(0xFF140404),
+    surfaceContainerLowest = Color.Black,
+    primaryFixed = Color(0xFFFFCEC6),
+    primaryFixedDim = Color(0xFFFF7A66),
+    onPrimaryFixed = Color(0xFF2D0402),
+    onPrimaryFixedVariant = Color(0xFF5C140E),
+    secondaryFixed = Color(0xFFFFD6C2),
+    secondaryFixedDim = Color(0xFFE58C60),
+    onSecondaryFixed = Color(0xFF2B0E02),
+    onSecondaryFixedVariant = Color(0xFF52200D),
+    tertiaryFixed = Color(0xFFFFDFBA),
+    tertiaryFixedDim = Color(0xFFE8A45C),
+    onTertiaryFixed = Color(0xFF2D1602),
+    onTertiaryFixedVariant = Color(0xFF573208)
+)
+
+internal fun watchColorScheme(mode: DisplayMode, systemDark: Boolean): ColorScheme = when (mode) {
+    DisplayMode.LIGHT -> Light
+    DisplayMode.DARK -> Dark
+    DisplayMode.NIGHT_RED -> NightRed
+    DisplayMode.SYSTEM -> if (systemDark) Dark else Light
+}
+
 internal fun watchColorScheme(dark: Boolean): ColorScheme = if (dark) Dark else Light
 
 @Composable
+fun WatchTheme(displayMode: DisplayMode, content: @Composable () -> Unit) {
+    WatchThemeWithScheme(watchColorScheme(displayMode, isSystemInDarkTheme()), content)
+}
+
+@Composable
 fun WatchTheme(dark: Boolean, content: @Composable () -> Unit) {
-    val colors = watchColorScheme(dark)
+    WatchThemeWithScheme(watchColorScheme(dark), content)
+}
+
+@Composable
+private fun WatchThemeWithScheme(colors: ColorScheme, content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = colors) {
         WearMaterialTheme(
             colorScheme = watchWearColorSchemeOf(colors),

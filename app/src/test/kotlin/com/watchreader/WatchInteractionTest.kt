@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -29,16 +30,28 @@ import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Text
 import com.watchreader.device.GearVibration
 import com.watchreader.core.Book
+import com.watchreader.core.Bookmark
+import com.watchreader.core.DailyReading
+import com.watchreader.core.DisplayMode
 import com.watchreader.core.ImportProgress
+import com.watchreader.core.Preferences
 import com.watchreader.core.SearchHit
+import com.watchreader.core.SearchProgress
+import com.watchreader.core.ShelfFilter
+import com.watchreader.app.BookmarkScreen
 import com.watchreader.app.Search
+import com.watchreader.app.Settings
 import com.watchreader.app.Shelf
+import com.watchreader.app.TransferScreen
+import com.watchreader.transfer.TransferLibraryOps
 import com.watchreader.ui.CrownScalingList
 import com.watchreader.ui.WatchTheme
 import com.watchreader.ui.WatchOverlay
 import com.watchreader.ui.swipeBack
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -294,5 +307,342 @@ class WatchInteractionTest {
     private fun setContent(content: @Composable () -> Unit) {
         activity.get().setContent { WatchTheme(dark = true, content = content) }
         compose.waitForIdle()
+    }
+
+    @Test fun emptyShelfShowsAllEightSupportedFormats() {
+        val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
+        val focusCrown = MutableSharedFlow<Float>(extraBufferCapacity = 8)
+        val vibration = GearVibration(24, {}, {})
+        setContent {
+            Shelf(
+                books = emptyList(),
+                days = emptyList(),
+                importing = ImportProgress(),
+                hapticsEnabled = false,
+                crown = crown,
+                focusCrown = focusCrown,
+                vibration = vibration,
+                pad = PaddingValues(0.dp),
+                import = {},
+                search = {},
+                settings = {},
+                transfer = {},
+                backup = {},
+                restore = {},
+                open = {},
+                delete = {}
+            )
+        }
+
+        compose.waitUntil { focusCrown.subscriptionCount.value == 1 }
+        compose.runOnIdle {
+            repeat(4) { focusCrown.tryEmit(60f) }
+        }
+        compose.waitUntil {
+            compose.onAllNodesWithText("支持 TXT · MD · HTML · FB2 · EPUB · MOBI · PRC · AZW")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("支持 TXT · MD · HTML · FB2 · EPUB · MOBI · PRC · AZW").assertIsDisplayed()
+    }
+
+    @Test fun shelfFilterPillsFilterBooksAndShowPinAndFinishedBadges() {
+        val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
+        val focusCrown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
+        val vibration = GearVibration(24, {}, {})
+        val normalBook = Book("b1", "普通未读", format = "TXT", bytes = 10, characters = 100, chapters = 1, openedAt = 300L)
+        val pinnedBook = Book("b2", "置顶未读", format = "Markdown", bytes = 10, characters = 100, chapters = 1, openedAt = 100L, pinned = true)
+        val finishedBook = Book("b3", "已读书籍", format = "AZW", bytes = 10, characters = 100, chapters = 1, progress = 100, openedAt = 200L, finished = true)
+        var currentFilter by mutableStateOf(ShelfFilter.ALL)
+
+        setContent {
+            Shelf(
+                books = listOf(normalBook, pinnedBook, finishedBook),
+                days = emptyList(),
+                importing = ImportProgress(),
+                hapticsEnabled = false,
+                crown = crown,
+                focusCrown = focusCrown,
+                vibration = vibration,
+                pad = PaddingValues(0.dp),
+                import = {},
+                search = {},
+                settings = {},
+                transfer = {},
+                backup = {},
+                restore = {},
+                open = {},
+                delete = {},
+                filter = currentFilter,
+                onFilterChange = { currentFilter = it },
+                state = androidx.wear.compose.foundation.lazy.rememberScalingLazyListState()
+            )
+        }
+
+        compose.onNodeWithText("全部").assertIsDisplayed()
+        compose.onNodeWithText("未读完").assertIsDisplayed()
+        compose.onNodeWithText("已读完").assertIsDisplayed()
+        compose.waitUntil { compose.onAllNodesWithText("置顶未读").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("置顶").assertIsDisplayed()
+        compose.onNodeWithText("MD").assertIsDisplayed()
+
+        compose.onNodeWithText("已读完").performClick()
+        compose.waitForIdle()
+        assertEquals(ShelfFilter.FINISHED, currentFilter)
+        compose.waitUntil { compose.onAllNodesWithText("已读书籍").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("已读书籍").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("普通未读").fetchSemanticsNodes().isEmpty())
+
+        compose.onNodeWithText("未读完").performClick()
+        compose.waitForIdle()
+        assertEquals(ShelfFilter.UNFINISHED, currentFilter)
+        compose.waitUntil { compose.onAllNodesWithText("置顶未读").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(compose.onAllNodesWithText("已读书籍").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun bookCardLongPressRevealsPinFinishAndDeleteActions() {
+        val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
+        val focusCrown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
+        val vibration = GearVibration(24, {}, {})
+        var book by mutableStateOf(
+            Book("pin-1", "长按测试书", format = "EPUB", bytes = 10, characters = 100, chapters = 1)
+        )
+        var pinToggled = 0
+        var finishToggled = 0
+        var deleted = 0
+
+        setContent {
+            Shelf(
+                books = listOf(book),
+                days = emptyList(),
+                importing = ImportProgress(),
+                hapticsEnabled = false,
+                crown = crown,
+                focusCrown = focusCrown,
+                vibration = vibration,
+                pad = PaddingValues(0.dp),
+                import = {},
+                search = {},
+                settings = {},
+                transfer = {},
+                backup = {},
+                restore = {},
+                open = {},
+                delete = { deleted++ },
+                onTogglePin = {
+                    pinToggled++
+                    book = book.copy(pinned = !book.pinned)
+                },
+                onToggleFinished = {
+                    finishToggled++
+                    book = book.copy(finished = !book.finished)
+                },
+                state = androidx.wear.compose.foundation.lazy.rememberScalingLazyListState()
+            )
+        }
+
+        compose.waitUntil { compose.onAllNodesWithText("长按测试书").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil { crown.subscriptionCount.value == 1 }
+        compose.runOnIdle { crown.tryEmit(160f) }
+        compose.waitForIdle()
+        compose.onNodeWithText("长按测试书").performTouchInput { longClick() }
+        compose.waitForIdle()
+
+        scrollCrownUntilTextFound(crown, "置顶")
+        compose.onNodeWithText("置顶").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertEquals(1, pinToggled)
+
+        compose.onNodeWithText("长按测试书").performTouchInput { longClick() }
+        compose.waitForIdle()
+        scrollCrownUntilTextFound(crown, "取消置顶")
+        compose.onNodeWithText("取消置顶").assertIsDisplayed()
+        compose.onNodeWithText("标为已读").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertEquals(1, finishToggled)
+
+        compose.onNodeWithText("长按测试书").performTouchInput { longClick() }
+        compose.waitForIdle()
+        scrollCrownUntilTextFound(crown, "标为未读")
+        compose.onNodeWithText("标为未读").assertIsDisplayed()
+        compose.onNodeWithText("删除").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        assertEquals(1, deleted)
+    }
+
+    @Test fun searchDisplaysScopedBookChipAndProgressOrTruncatedStatus() {
+        val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
+        val vibration = GearVibration(24, {}, {})
+        val scoped = Book("s1", "三体", format = "TXT", bytes = 10, characters = 100, chapters = 1)
+        val hits = listOf(SearchHit("s1", 5, "测试命中上下文"))
+        var scopeCleared = 0
+        var searchingState by mutableStateOf(true)
+        var progressState by mutableStateOf(SearchProgress(scannedBooks = 2, totalBooks = 5, hitCount = 1, truncated = false))
+
+        setContent {
+            Search(
+                query = "命中",
+                setQuery = {},
+                hits = hits,
+                books = listOf(scoped),
+                hapticsEnabled = false,
+                crown = crown,
+                vibration = vibration,
+                open = { _, _ -> },
+                pad = PaddingValues(0.dp),
+                searching = searchingState,
+                searchProgress = progressState,
+                scopedBook = scoped,
+                onClearScope = { scopeCleared++ }
+            )
+        }
+
+        compose.onNodeWithText("书内搜索：《三体》").assertIsDisplayed()
+        compose.onNodeWithText("切回全库").assertIsDisplayed().performClick()
+        assertEquals(1, scopeCleared)
+        compose.onNodeWithText("已扫 2/5 本 · 找到 1 处").assertIsDisplayed()
+
+        searchingState = false
+        progressState = SearchProgress(scannedBooks = 5, totalBooks = 5, hitCount = 1, truncated = true)
+        compose.waitForIdle()
+        compose.onNodeWithText("已达显示上限（1 条）").assertIsDisplayed()
+    }
+
+    @Test fun settingsExposesNewTypographyOptionsAndGoalReachedCard() {
+        val app = activity.get().application
+        val vm = com.watchreader.app.ReaderViewModel(app)
+        val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
+        val vibration = GearVibration(24, {}, {})
+        val today = java.time.LocalDate.now().toString()
+        val days = listOf(DailyReading(today, 30L * 60L))
+
+        setContent {
+            Settings(
+                prefs = Preferences(dailyGoalMinutes = 30),
+                model = vm,
+                hapticsEnabled = false,
+                crown = crown,
+                vibration = vibration,
+                pad = PaddingValues(0.dp),
+                backup = {},
+                restore = {},
+                days = days
+            )
+        }
+
+        compose.waitUntil { crown.subscriptionCount.value == 1 }
+        listOf(
+            "增强段落净化",
+            "自动规范段首两格缩进",
+            "两端对齐",
+            "疏朗",
+            "夜视",
+            "宋体",
+            "极速",
+            "30 分钟",
+            "今日已达标",
+            "今日 30 / 30 分 · 活跃 1/7 天"
+        ).forEach { expectedText ->
+            scrollCrownUntilTextFound(crown, expectedText)
+            compose.onNodeWithText(expectedText).assertIsDisplayed()
+        }
+    }
+
+    @Test fun bookmarkScreenPrioritizesBookmarkNoteWhileKeepingExcerpt() {
+        val dir = kotlin.io.path.createTempDirectory("bookmark-ui-test").toFile()
+        try {
+            com.watchreader.text.DocumentBuilder.write("第一章\n春风吹过山野，远方灯火微明。", dir)
+            val doc = com.watchreader.text.TextDocument.load(dir)
+            val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
+            val vibration = GearVibration(24, {}, {})
+            val book = Book(
+                id = "bm-1",
+                title = "书签测试",
+                format = "TXT",
+                bytes = 64,
+                characters = doc.index.length,
+                chapters = 1,
+                bookmarks = listOf(
+                    Bookmark(
+                        id = "mark-1",
+                        offset = 5,
+                        label = "伏笔",
+                        note = "主角身份首次揭晓"
+                    )
+                )
+            )
+            try {
+                setContent {
+                    BookmarkScreen(
+                        open = com.watchreader.app.OpenBook(book, doc),
+                        select = {},
+                        crown = crown,
+                        hapticsEnabled = false,
+                        vibration = vibration,
+                        pad = PaddingValues(0.dp)
+                    )
+                }
+
+                compose.onNodeWithText("伏笔").assertIsDisplayed()
+                compose.onNodeWithText("主角身份首次揭晓").assertIsDisplayed()
+                compose.waitUntil {
+                    compose.onAllNodesWithText("春风吹过山野", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("春风吹过山野", substring = true).assertIsDisplayed()
+            } finally {
+                doc.close()
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun watchThemeNightRedProvidesPureBlackAndLowBlueSurface() {
+        var m3Background: androidx.compose.ui.graphics.Color? = null
+        var wearBackground: androidx.compose.ui.graphics.Color? = null
+        activity.get().setContent {
+            WatchTheme(displayMode = DisplayMode.NIGHT_RED) {
+                m3Background = androidx.compose.material3.MaterialTheme.colorScheme.background
+                wearBackground = androidx.wear.compose.material3.MaterialTheme.colorScheme.background
+                Text("夜视模式")
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(androidx.compose.ui.graphics.Color.Black, m3Background)
+        assertEquals(androidx.compose.ui.graphics.Color.Black, wearBackground)
+        compose.onNodeWithText("夜视模式").assertIsDisplayed()
+    }
+
+    @Test fun transferScreenDisplaysBidirectionalManagementHint() {
+        val app = activity.get().application
+        val vm = com.watchreader.app.ReaderViewModel(app)
+        val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
+        val focusCrown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
+        val vibration = GearVibration(24, {}, {})
+        setContent {
+            TransferScreen(
+                model = vm,
+                crown = crown,
+                focusCrown = focusCrown,
+                hapticsEnabled = false,
+                vibration = vibration,
+                pad = PaddingValues(0.dp),
+                onBack = {},
+                libraryOps = object : TransferLibraryOps {},
+                onStagedImport = { _, _ -> }
+            )
+        }
+        compose.onNodeWithText("无线传书").assertIsDisplayed()
+        compose.onNodeWithText("手机扫码上传或管理书架（下载/删除）；离开此页后服务自动关闭。").assertIsDisplayed()
+    }
+
+    private fun scrollCrownUntilTextFound(crown: MutableSharedFlow<Float>, text: String) {
+        repeat(80) {
+            val visible = runCatching {
+                compose.onNodeWithText(text).assertIsDisplayed()
+            }.isSuccess
+            if (visible) return
+            compose.runOnIdle { crown.tryEmit(180f) }
+            compose.waitForIdle()
+        }
     }
 }

@@ -1,8 +1,8 @@
 package com.watchreader.app
 
-import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.core.graphics.createBitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -63,6 +63,7 @@ import com.watchreader.device.CrownEventCollector
 import com.watchreader.device.CrownFocusStepper
 import com.watchreader.device.GearVibration
 import com.watchreader.transfer.HttpTransferServer
+import com.watchreader.transfer.TransferLibraryOps
 import com.watchreader.transfer.TransferQrCode
 import com.watchreader.transfer.TransferState
 import com.watchreader.ui.CrownScalingList
@@ -82,15 +83,28 @@ fun TransferScreen(
     hapticsEnabled: Boolean,
     vibration: GearVibration,
     pad: PaddingValues,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    libraryOps: TransferLibraryOps? = null,
+    onStagedImport: (suspend (String, java.io.File) -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
     val serverStateFlow = remember { MutableStateFlow(TransferState()) }
     val state by serverStateFlow.collectAsState()
-    val server = remember {
-        HttpTransferServer(model.transferStaging()) { name, input -> model.importStreamBlocking(name, input) }
+    val server = remember(libraryOps, onStagedImport) {
+        if (libraryOps == null && onStagedImport == null) {
+            HttpTransferServer(model.transferStaging()) { name, input ->
+                model.importStreamBlocking(name, input)
+            }
+        } else {
+            HttpTransferServer(
+                staging = model.transferStaging(),
+                libraryOps = libraryOps ?: object : TransferLibraryOps {},
+                onStagedFile = onStagedImport,
+                onFile = { name, input -> model.importStreamBlocking(name, input) }
+            )
+        }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, server) {
@@ -238,7 +252,7 @@ fun TransferScreen(
         }
         item(key = "transfer-hint") {
             Text(
-                "手机扫码上传；离开此页后服务自动关闭。",
+                "手机扫码上传或管理书架（下载/删除）；离开此页后服务自动关闭。",
                 Modifier.fillMaxWidth().padding(vertical = 2.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
@@ -373,7 +387,7 @@ private fun TransferQrImage(address: String) {
                 val pixels = IntArray(size * size) { index ->
                     if (matrix[index % size, index / size]) AndroidColor.BLACK else AndroidColor.WHITE
                 }
-                Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
+                createBitmap(size, size).apply {
                     setPixels(pixels, 0, size, 0, 0, size, size)
                 }.asImageBitmap()
             }.fold(

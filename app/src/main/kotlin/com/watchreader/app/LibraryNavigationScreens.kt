@@ -285,9 +285,11 @@ fun BookmarkScreen(
                     val bookmark = bookmarks[index]
                     val chapter = open.document.index.chapterAt(bookmark.offset)
                     val label = bookmark.label.ifBlank { chapter.title }
+                    val note = bookmark.note.trim()
                     val excerpt = open.document.excerptAround(bookmark.offset, 36)
                         .replace(Regex("\\s+"), " ")
                         .trim()
+                    val previewExcerpt = excerpt.ifBlank { chapter.title }
                     val bookmarkPercent = (bookmark.offset.toFloat() / documentLength * 100).roundToInt().coerceIn(0, 100)
                     val revealState = rememberRevealState()
 
@@ -318,7 +320,11 @@ fun BookmarkScreen(
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
                                 .semantics {
-                                    contentDescription = "跳转到书签 $label，$excerpt"
+                                    contentDescription = if (note.isNotBlank()) {
+                                        "跳转到书签 $label，备注 $note，$previewExcerpt"
+                                    } else {
+                                        "跳转到书签 $label，$previewExcerpt"
+                                    }
                                     role = Role.Button
                                 },
                             colors = CardDefaults.cardColors(
@@ -348,10 +354,19 @@ fun BookmarkScreen(
                                         style = MaterialTheme.typography.labelSmall
                                     )
                                 }
+                                if (note.isNotBlank()) {
+                                    Text(
+                                        note,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = M3MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Text(
-                                    excerpt.ifBlank { chapter.title },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    previewExcerpt,
+                                    style = if (note.isNotBlank()) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
+                                    color = M3MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )

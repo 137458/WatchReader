@@ -6,14 +6,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -42,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -50,37 +46,34 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.wear.compose.foundation.lazy.AutoCenteringParams
 import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.Card
-import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
-import androidx.wear.compose.material3.RevealDirection
-import androidx.wear.compose.material3.SwipeToReveal
 import androidx.wear.compose.material3.Text
-import androidx.wear.compose.material3.rememberRevealState
 import com.watchreader.core.Book
 import com.watchreader.core.BookSorting
 import com.watchreader.core.DailyReading
 import com.watchreader.core.ImportProgress
 import com.watchreader.core.ReadingLedger
+import com.watchreader.core.ShelfFilter
 import com.watchreader.core.SortMode
 import com.watchreader.device.CrownEventCollector
 import com.watchreader.device.CrownFocusStepper
 import com.watchreader.device.GearVibration
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.watchreader.ui.CrownScalingList
 import com.watchreader.ui.WatchMotion
 import com.watchreader.ui.rememberRoundMetrics
@@ -91,6 +84,12 @@ import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 
 private val EMPTY_FOCUS_LABELS = listOf("导入", "搜索", "传书", "设置", "备份", "恢复")
+
+private val SHELF_FILTER_OPTIONS = listOf(
+    ShelfFilter.ALL to "全部",
+    ShelfFilter.UNFINISHED to "未读完",
+    ShelfFilter.FINISHED to "已读完"
+)
 
 @Composable
 internal fun rememberCurrentDay(): String {
@@ -137,16 +136,23 @@ internal fun Shelf(
     open: (Book) -> Unit,
     delete: (Book) -> Unit,
     sortMode: SortMode = SortMode.RECENT,
-    state: ScalingLazyListState = rememberScalingLazyListState(initialCenterItemIndex = 1)
+    state: ScalingLazyListState = rememberScalingLazyListState(initialCenterItemIndex = 1),
+    filter: ShelfFilter = ShelfFilter.ALL,
+    onFilterChange: (ShelfFilter) -> Unit = {},
+    onTogglePin: (Book) -> Unit = {},
+    onToggleFinished: (Book) -> Unit = {}
 ) {
     var emptyShelfFocus by rememberSaveable { mutableIntStateOf(0) }
+    var activeFilter by rememberSaveable(filter) { mutableStateOf(filter) }
     val focusStepper = remember(books.isEmpty()) { CrownFocusStepper() }
     val emptyFocusRequester = remember { FocusRequester() }
     val metrics = rememberRoundMetrics()
     val horizontalPad = metrics.listHorizontalDp.dp
     val currentDay = rememberCurrentDay()
     val todayMinutes = remember(days, currentDay) { ReadingLedger.minutesForDay(days, currentDay) }
-    val orderedBooks = remember(books, sortMode) { BookSorting.sort(books, sortMode) }
+    val orderedBooks = remember(books, sortMode, activeFilter) {
+        BookSorting.sort(books, sortMode, activeFilter)
+    }
 
     val triggerFocusedEmptyAction: () -> Unit = {
         when (emptyShelfFocus) {
@@ -202,11 +208,16 @@ internal fun Shelf(
         contentPadding = PaddingValues(
             start = horizontalPad,
             end = horizontalPad,
-            top = (pad.calculateTopPadding() - 16.dp).coerceAtLeast(18.dp),
+            top = if (books.isEmpty()) {
+                (pad.calculateTopPadding() - 16.dp).coerceAtLeast(18.dp)
+            } else {
+                (pad.calculateTopPadding() - 24.dp).coerceAtLeast(14.dp)
+            },
             bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
         ),
         rotaryEnabled = books.isNotEmpty(),
-        autoCentering = if (books.isEmpty()) AutoCenteringParams(itemIndex = 0) else AutoCenteringParams(itemIndex = 1),
+        verticalArrangement = Arrangement.spacedBy(if (books.isEmpty()) 6.dp else 4.dp),
+        autoCentering = if (books.isEmpty()) AutoCenteringParams(itemIndex = 0) else null,
         state = state
     ) {
         item(key = "shelf-header") {
@@ -251,115 +262,88 @@ internal fun Shelf(
             }
         }
 
-        item(key = "actions-primary") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ShelfActionPill(
-                    label = "导入",
-                    icon = Icons.Default.Add,
-                    focused = books.isEmpty() && emptyShelfFocus == 0,
-                    selectionTrackable = books.isEmpty(),
-                    onClick = import,
-                    modifier = Modifier.weight(1f)
-                )
-                ShelfActionPill(
-                    label = "搜索",
-                    icon = Icons.Default.Search,
-                    focused = books.isEmpty() && emptyShelfFocus == 1,
-                    selectionTrackable = books.isEmpty(),
-                    onClick = search,
-                    modifier = Modifier.weight(1f)
+        if (books.isEmpty()) {
+            item(key = "actions-primary") {
+                ShelfActionPairRow(
+                    leftLabel = "导入", leftIcon = Icons.Default.Add, leftFocused = emptyShelfFocus == 0, onLeftClick = import,
+                    rightLabel = "搜索", rightIcon = Icons.Default.Search, rightFocused = emptyShelfFocus == 1, onRightClick = search
                 )
             }
-        }
-
-        if (books.isEmpty()) {
             item(key = "actions-secondary-empty") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ShelfActionPill(
-                        label = "传书",
-                        icon = null,
-                        focused = emptyShelfFocus == 2,
-                        selectionTrackable = true,
-                        onClick = transfer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ShelfActionPill(
-                        label = "设置",
-                        icon = Icons.Default.Settings,
-                        focused = emptyShelfFocus == 3,
-                        selectionTrackable = true,
-                        onClick = settings,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                ShelfActionPairRow(
+                    leftLabel = "传书", leftIcon = null, leftFocused = emptyShelfFocus == 2, onLeftClick = transfer,
+                    rightLabel = "设置", rightIcon = Icons.Default.Settings, rightFocused = emptyShelfFocus == 3, onRightClick = settings
+                )
             }
             item(key = "empty-hint") {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Text("还没有书", style = WearMaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                    Text(
-                        "支持 TXT · EPUB · FB2 · MOBI",
-                        style = WearMaterialTheme.typography.labelSmall,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                ShelfEmptyHintCard()
             }
             item(key = "actions-backup-empty") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ShelfActionPill(
-                        label = "备份",
-                        icon = null,
-                        focused = emptyShelfFocus == 4,
-                        selectionTrackable = true,
-                        onClick = backup,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ShelfActionPill(
-                        label = "恢复",
-                        icon = null,
-                        focused = emptyShelfFocus == 5,
-                        selectionTrackable = true,
-                        onClick = restore,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                ShelfActionPairRow(
+                    leftLabel = "备份", leftIcon = null, leftFocused = emptyShelfFocus == 4, onLeftClick = backup,
+                    rightLabel = "恢复", rightIcon = null, rightFocused = emptyShelfFocus == 5, onRightClick = restore
+                )
             }
         } else {
-            item(key = "actions-secondary-populated") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ShelfActionPill(
-                        label = "传书",
-                        icon = null,
-                        focused = false,
-                        selectionTrackable = false,
-                        onClick = transfer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ShelfActionPill(
-                        label = "设置",
-                        icon = Icons.Default.Settings,
-                        focused = false,
-                        selectionTrackable = false,
-                        onClick = settings,
-                        modifier = Modifier.weight(1f)
-                    )
+            item(key = "actions-populated-row") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ShelfCompactActionChip("导入", import, Modifier.weight(1f))
+                    ShelfCompactActionChip("搜索", search, Modifier.weight(1f))
+                    ShelfCompactActionChip("传书", transfer, Modifier.weight(1f))
+                    ShelfCompactActionChip("设置", settings, Modifier.weight(1f))
                 }
             }
-            items(orderedBooks.size, key = { orderedBooks[it].id }) { index ->
-                BookCard(
-                    book = orderedBooks[index],
-                    isLatest = index == 0 && sortMode == SortMode.RECENT,
-                    open = open,
-                    delete = delete
+            item(key = "shelf-filter-bar") {
+                ShelfFilterBar(
+                    activeFilter = activeFilter,
+                    onSelect = { next ->
+                        activeFilter = next
+                        onFilterChange(next)
+                    }
                 )
+            }
+            if (orderedBooks.isEmpty()) {
+                item(key = "shelf-filter-empty") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "当前筛选下没有书籍",
+                            style = WearMaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                activeFilter = ShelfFilter.ALL
+                                onFilterChange(ShelfFilter.ALL)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .semantics { role = Role.Button }
+                        ) {
+                            Text("显示全部")
+                        }
+                    }
+                }
+            } else {
+                items(orderedBooks.size, key = { orderedBooks[it].id }) { index ->
+                    BookCard(
+                        book = orderedBooks[index],
+                        isLatest = index == 0 && sortMode == SortMode.RECENT,
+                        open = open,
+                        delete = delete,
+                        onTogglePin = onTogglePin,
+                        onToggleFinished = onToggleFinished
+                    )
+                }
             }
         }
 
@@ -379,6 +363,122 @@ internal fun Shelf(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShelfActionPairRow(
+    leftLabel: String,
+    leftIcon: ImageVector?,
+    leftFocused: Boolean,
+    onLeftClick: () -> Unit,
+    rightLabel: String,
+    rightIcon: ImageVector?,
+    rightFocused: Boolean,
+    onRightClick: () -> Unit
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ShelfActionPill(leftLabel, leftIcon, leftFocused, true, onLeftClick, Modifier.weight(1f))
+        ShelfActionPill(rightLabel, rightIcon, rightFocused, true, onRightClick, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ShelfEmptyHintCard() {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text("还没有书", style = WearMaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            "支持 TXT · MD · HTML · FB2 · EPUB · MOBI · PRC · AZW",
+            style = WearMaterialTheme.typography.labelSmall,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ShelfCompactActionChip(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .semantics { role = Role.Button },
+        shape = CircleShape,
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 6.dp)
+    ) {
+        Text(
+            label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = WearMaterialTheme.typography.labelSmall
+        )
+    }
+}
+
+@Composable
+private fun ShelfFilterBar(
+    activeFilter: ShelfFilter,
+    onSelect: (ShelfFilter) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        SHELF_FILTER_OPTIONS.forEach { (option, label) ->
+            val isSelected = activeFilter == option
+            FilledTonalButton(
+                onClick = { onSelect(option) },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        role = Role.Tab
+                        selected = isSelected
+                    },
+                shape = CircleShape,
+                colors = if (isSelected) {
+                    ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                } else {
+                    ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                border = if (isSelected) {
+                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                } else {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                },
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = WearMaterialTheme.typography.labelSmall
+                )
             }
         }
     }
@@ -453,117 +553,4 @@ private fun ShelfActionPill(
             )
         }
     }
-}
-
-@Composable
-private fun BookCard(
-    book: Book,
-    isLatest: Boolean,
-    open: (Book) -> Unit,
-    delete: (Book) -> Unit
-) {
-    val revealState = rememberRevealState()
-    val (badgeBg, badgeFg) = formatBadgeColors(book.format)
-    SwipeToReveal(
-        primaryAction = {
-            PrimaryActionButton(
-                onClick = { delete(book) },
-                icon = { Icon(Icons.Default.Delete, contentDescription = "删除《${book.title}》") },
-                text = { Text("删除") }
-            )
-        },
-        onSwipePrimaryAction = { delete(book) },
-        revealState = revealState,
-        revealDirection = RevealDirection.RightToLeft,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Card(
-            onClick = { open(book) },
-            onLongClick = { delete(book) },
-            onLongClickLabel = "删除《${book.title}》",
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = if (isLatest) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ),
-            border = if (isLatest) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
-        ) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Text(
-                        book.title,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        style = WearMaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-                    )
-                    Text(
-                        book.format,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(badgeBg)
-                            .padding(horizontal = 5.dp, vertical = 1.dp),
-                        color = badgeFg,
-                        style = WearMaterialTheme.typography.labelSmall,
-                        maxLines = 1
-                    )
-                }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(book.fraction.coerceIn(0f, 1f))
-                            .height(3.dp)
-                            .clip(CircleShape)
-                            .background(if (isLatest) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
-                    )
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        if (book.percent >= 100) "已读完 · ${book.chapters} 章" else "${book.percent}% · ${book.chapters} 章",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = WearMaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val trailingLabel = when {
-                        isLatest && book.bookmarks.isNotEmpty() -> "最近 · ${book.bookmarks.size}签"
-                        isLatest -> "最近 · 继续"
-                        book.bookmarks.isNotEmpty() -> "${book.bookmarks.size} 签"
-                        else -> null
-                    }
-                    if (trailingLabel != null) {
-                        Text(
-                            trailingLabel,
-                            color = if (isLatest) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
-                            style = WearMaterialTheme.typography.labelSmall,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun formatBadgeColors(format: String): Pair<Color, Color> = when (format.uppercase()) {
-    "EPUB" -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-    "MOBI", "AZW3", "AZW", "PRC" -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-    "FB2", "HTML", "HTM" -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-    else -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.primary
 }

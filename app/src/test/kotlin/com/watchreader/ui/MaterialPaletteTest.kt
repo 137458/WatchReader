@@ -2,6 +2,7 @@ package com.watchreader.ui
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import com.watchreader.core.DisplayMode
 import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -80,6 +81,61 @@ class MaterialPaletteTest {
                 }
             }
     }
+
+    @Test
+    fun nightRedSchemeUsesPureBlackBackgroundAndMonotonicRedContainers() {
+        val nightRed = watchColorScheme(DisplayMode.NIGHT_RED, systemDark = false)
+        assertEquals(nightRed, watchColorScheme(DisplayMode.NIGHT_RED, systemDark = true))
+        assertEquals(Color.Black, nightRed.background)
+        assertEquals(Color.Black, nightRed.surfaceContainerLowest)
+        assertStrictAscending(
+            listOf(
+                nightRed.surfaceContainerLowest,
+                nightRed.surfaceContainerLow,
+                nightRed.surfaceContainer,
+                nightRed.surfaceContainerHigh,
+                nightRed.surfaceContainerHighest
+            )
+        )
+        assertTrue(nightRed.onBackground.red > nightRed.onBackground.blue)
+        assertTrue(nightRed.onSurface.red > nightRed.onSurface.blue)
+        assertTrue(nightRed.primary.red > nightRed.primary.blue)
+        assertTrue("night red should stay low-blue", nightRed.onBackground.blue <= 0.72f)
+    }
+
+    @Test
+    fun nightRedSchemeMeetsWcagContrastForAllReadablePairs() {
+        val nightRed = watchColorScheme(DisplayMode.NIGHT_RED, systemDark = false)
+        readablePairs(nightRed).forEach { (name, foreground, background) ->
+            assertTrue(
+                "nightRed $name contrast=${contrast(foreground, background)}",
+                contrast(foreground, background) >= 4.5
+            )
+        }
+    }
+
+    @Test
+    fun displayModeResolvesSystemLightDarkAndNightRed() {
+        assertEquals(watchColorScheme(dark = false), watchColorScheme(DisplayMode.SYSTEM, systemDark = false))
+        assertEquals(watchColorScheme(dark = true), watchColorScheme(DisplayMode.SYSTEM, systemDark = true))
+        assertEquals(watchColorScheme(dark = false), watchColorScheme(DisplayMode.LIGHT, systemDark = true))
+        assertEquals(watchColorScheme(dark = true), watchColorScheme(DisplayMode.DARK, systemDark = false))
+        assertNotEquals(watchColorScheme(dark = true), watchColorScheme(DisplayMode.NIGHT_RED, systemDark = true))
+    }
+
+    @Test
+    fun wearThemeBridgeMapsNightRedColors() {
+        val standard = watchColorScheme(DisplayMode.NIGHT_RED, systemDark = false)
+        val wear = watchWearColorSchemeOf(standard)
+
+        assertEquals(Color.Black, wear.background)
+        assertEquals(standard.primary, wear.primary)
+        assertEquals(standard.onBackground, wear.onBackground)
+        assertEquals(standard.surfaceContainer, wear.surfaceContainer)
+        assertEquals(standard.onSurfaceVariant, wear.onSurfaceVariant)
+        assertEquals(standard.error, wear.error)
+        assertNotEquals(standard.primary, wear.primaryDim)
+    }
 }
 
 private fun readablePairs(scheme: ColorScheme) = listOf(
@@ -109,6 +165,17 @@ private fun assertOrdered(colors: List<Color>, descending: Boolean) {
         val secondLuminance = second.wcagLuminance()
         val order = if (descending) firstLuminance >= secondLuminance else firstLuminance <= secondLuminance
         assertTrue("surface container order is inconsistent", order)
+    }
+}
+
+private fun assertStrictAscending(colors: List<Color>) {
+    colors.zipWithNext().forEach { (first, second) ->
+        val firstLuminance = first.wcagLuminance()
+        val secondLuminance = second.wcagLuminance()
+        assertTrue(
+            "expected strictly increasing luminance: $firstLuminance < $secondLuminance",
+            firstLuminance < secondLuminance
+        )
     }
 }
 

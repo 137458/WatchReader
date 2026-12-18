@@ -1,5 +1,6 @@
 package com.watchreader.device
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
@@ -59,6 +60,12 @@ internal class LinearmotorHapticOutput(context: Context) : AutoCloseable {
         const val WAVEFORM_EFFECT = "android.os.linearmotorvibrator.WaveformEffect"
         const val WAVEFORM_BUILDER = "android.os.linearmotorvibrator.WaveformEffect\$Builder"
 
+        /**
+         * 遵循 ADR-026 通过反射绑定 ColorOS 线性马达 `linearmotor` 系统服务与
+         * `WaveformEffect`（Effect 302 / Strength 2）；若设备不支持或受隐藏接口限制，
+         * 捕获异常与 `LinkageError` 后返回 `null`，由调用方回退至标准 `Vibrator`。
+         */
+        @SuppressLint("PrivateApi")
         fun resolveLinearmotorTick(context: Context): (() -> Unit)? {
             return try {
                 val service = context.getSystemService("linearmotor") ?: return null
