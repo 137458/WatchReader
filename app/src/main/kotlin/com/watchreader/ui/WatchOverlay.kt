@@ -53,7 +53,7 @@ fun WatchOverlay(
                 paneTitle = title
                 isTraversalGroup = true
             }
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
+            .background(MaterialTheme.colorScheme.background)
             .swipeBack(
                 enabled = onDismiss != null,
                 navigationKey = title,

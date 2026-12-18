@@ -23,7 +23,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -144,13 +146,14 @@ fun ChapterScreen(
                             .heightIn(min = 48.dp)
                             .semantics {
                                 contentDescription = if (isCurrent) "当前章节 ${chapter.title}" else "打开章节 ${chapter.title}"
+                                role = Role.Button
                                 selected = isCurrent
                             },
                         colors = CardDefaults.cardColors(
                             containerColor = if (isCurrent) M3MaterialTheme.colorScheme.primaryContainer else M3MaterialTheme.colorScheme.surfaceContainer,
                             contentColor = if (isCurrent) M3MaterialTheme.colorScheme.onPrimaryContainer else M3MaterialTheme.colorScheme.onSurface
                         ),
-                        border = if (isCurrent) BorderStroke(1.5.dp, M3MaterialTheme.colorScheme.primary) else BorderStroke(0.5.dp, M3MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                        border = if (isCurrent) BorderStroke(1.5.dp, M3MaterialTheme.colorScheme.primary) else BorderStroke(0.5.dp, M3MaterialTheme.colorScheme.outlineVariant),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Row(
@@ -292,6 +295,12 @@ fun BookmarkScreen(
                         primaryAction = {
                             PrimaryActionButton(
                                 onClick = { onDelete(bookmark.id) },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .semantics {
+                                        contentDescription = "删除书签 $label"
+                                        role = Role.Button
+                                    },
                                 icon = { Icon(Icons.Default.Delete, contentDescription = "删除书签 $label") },
                                 text = { Text("删除") }
                             )
@@ -305,14 +314,18 @@ fun BookmarkScreen(
                             onClick = { select(bookmark.offset) },
                             onLongClick = { onDelete(bookmark.id) },
                             onLongClickLabel = "删除书签 $label",
-                            modifier = Modifier.fillMaxWidth().semantics {
-                                contentDescription = "跳转到书签 $label，$excerpt"
-                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .semantics {
+                                    contentDescription = "跳转到书签 $label，$excerpt"
+                                    role = Role.Button
+                                },
                             colors = CardDefaults.cardColors(
                                 containerColor = M3MaterialTheme.colorScheme.surfaceContainer,
                                 contentColor = M3MaterialTheme.colorScheme.onSurface
                             ),
-                            border = BorderStroke(0.5.dp, M3MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            border = BorderStroke(0.5.dp, M3MaterialTheme.colorScheme.outlineVariant),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {

@@ -6,7 +6,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -26,6 +29,31 @@ import kotlin.math.abs
 import kotlin.math.max
 
 object SwipeBackPolicy {
+    const val EDGE_RATIO = 0.18f
+    const val MIN_EDGE_DP = 32f
+
+    fun edgeThresholdPx(widthPx: Float, minEdgePx: Float = 0f): Float {
+        if (widthPx <= 0f) return 0f
+        return max(minEdgePx, widthPx * EDGE_RATIO).coerceAtMost(widthPx)
+    }
+
+    fun canStartFromEdge(startX: Float, widthPx: Float, minEdgePx: Float = 0f): Boolean {
+        if (startX < 0f || widthPx <= 0f) return false
+        return startX <= edgeThresholdPx(widthPx, minEdgePx)
+    }
+
+    fun shouldConsumeHorizontalDrag(
+        startX: Float,
+        deltaX: Float,
+        deltaY: Float,
+        widthPx: Float,
+        minEdgePx: Float = 0f
+    ): Boolean {
+        if (!canStartFromEdge(startX, widthPx, minEdgePx)) return false
+        if (deltaX <= 0f) return false
+        return abs(deltaX) > abs(deltaY)
+    }
+
     fun shouldDismiss(deltaX: Float, deltaY: Float, widthPx: Float): Boolean {
         if (deltaX <= 0f || widthPx <= 0f) return false
         return deltaX >= max(60f, widthPx * 0.25f) && abs(deltaX) > abs(deltaY)
@@ -87,43 +115,62 @@ fun Modifier.swipeBack(
         }
         .pointerInput(enabled, navigationKey, widthPx) {
             if (!enabled) return@pointerInput
-            var totalX = 0f
-            var totalY = 0f
-            var lastY = 0f
-            detectHorizontalDragGestures(
-                onDragStart = { position ->
-                    dragging = true
-                    dismissing = false
-                    offsetPx = 0f
-                    totalX = 0f
-                    totalY = 0f
-                    lastY = position.y
-                    completedBack = onBack
-                },
-                onHorizontalDrag = { change, dragAmount ->
-                    change.consume()
-                    totalX += dragAmount
-                    totalY += change.position.y - lastY
-                    lastY = change.position.y
-                    offsetPx = (offsetPx + dragAmount).coerceIn(0f, widthPx.toFloat())
-                },
-                onDragEnd = {
-                    dragging = false
-                    if (SwipeBackPolicy.shouldDismiss(totalX, totalY, widthPx.toFloat())) {
-                        dismissing = true
-                        offsetPx = widthPx.toFloat()
-                    } else {
+            val minEdgePx = SwipeBackPolicy.MIN_EDGE_DP.dp.toPx()
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val currentWidth = widthPx.toFloat()
+                if (!SwipeBackPolicy.canStartFromEdge(down.position.x, currentWidth, minEdgePx)) {
+                    return@awaitEachGesture
+                }
+                var totalX = 0f
+                var totalY = 0f
+                var started = false
+                val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                    val dx = change.position.x - down.position.x
+                    val dy = change.position.y - down.position.y
+                    if (over > 0f && SwipeBackPolicy.shouldConsumeHorizontalDrag(
+                            startX = down.position.x,
+                            deltaX = dx,
+                            deltaY = dy,
+                            widthPx = currentWidth,
+                            minEdgePx = minEdgePx
+                        )
+                    ) {
+                        change.consume()
+                        started = true
+                        dragging = true
                         dismissing = false
-                        completedBack = null
-                        offsetPx = 0f
+                        offsetPx = over.coerceIn(0f, currentWidth)
+                        totalX = dx
+                        totalY = dy
+                        completedBack = onBack
                     }
-                },
-                onDragCancel = {
+                }
+                if (drag == null || !started) {
                     dragging = false
+                    return@awaitEachGesture
+                }
+                var lastX = drag.position.x
+                var lastY = drag.position.y
+                val completed = horizontalDrag(drag.id) { change ->
+                    val deltaX = change.position.x - lastX
+                    val deltaY = change.position.y - lastY
+                    lastX = change.position.x
+                    lastY = change.position.y
+                    totalX += deltaX
+                    totalY += deltaY
+                    offsetPx = (offsetPx + deltaX).coerceIn(0f, currentWidth)
+                    change.consume()
+                }
+                dragging = false
+                if (completed && SwipeBackPolicy.shouldDismiss(totalX, totalY, currentWidth)) {
+                    dismissing = true
+                    offsetPx = currentWidth
+                } else {
                     dismissing = false
                     completedBack = null
                     offsetPx = 0f
                 }
-            )
+            }
         }
 }
