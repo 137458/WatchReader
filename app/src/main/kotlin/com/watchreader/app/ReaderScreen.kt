@@ -183,6 +183,7 @@ internal fun Reader(
     var pendingScrollOffset by remember(open.book.id) { mutableStateOf<Int?>(initialOffset) }
     var immersive by rememberSaveable { mutableStateOf(false) }
     var autoScrollActive by remember(open.book.id) { mutableStateOf(false) }
+    var autoAdvanceTriggered by remember(open.book.id) { mutableStateOf(false) }
     var showSeek by remember(open.book.id) { mutableStateOf(false) }
     var bookmarkPulseCount by remember { mutableIntStateOf(0) }
     var showBookmarkToast by remember { mutableStateOf(false) }
@@ -328,6 +329,14 @@ internal fun Reader(
             scroll.scrollTo(CrownInput.scrollTarget(before, scroll.maxValue, pixels.toInt()))
             val actual = scroll.value - before
             if (actual != 0 && prefs.haptics) vibration.onConsumed(actual)
+        }
+    }
+
+    // 进书自动滚屏：每本书每次打开最多自动启动一次，后续手动暂停不再强行拉起
+    LaunchedEffect(open.book.id, prefs.autoAdvance, isResumed, showTools, showSeek, textLayout) {
+        if (prefs.autoAdvance && !autoAdvanceTriggered && isResumed && !showTools && !showSeek && textLayout != null) {
+            autoAdvanceTriggered = true
+            autoScrollActive = true
         }
     }
 

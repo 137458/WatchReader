@@ -29,6 +29,19 @@ object ReadingLedger {
     fun minutesForDay(days: List<DailyReading>, day: String): Long =
         (days.firstOrNull { it.day == day }?.seconds ?: 0L) / 60L
 
+    /**
+     * 判断当次记录是否首次让指定日期跨越每日阅读目标阈值。
+     */
+    fun crossedDailyGoal(
+        beforeDays: List<DailyReading>,
+        afterDays: List<DailyReading>,
+        day: String,
+        dailyGoalMinutes: Int
+    ): Boolean {
+        val goal = dailyGoalMinutes.coerceIn(5, 240).toLong()
+        return minutesForDay(beforeDays, day) < goal && minutesForDay(afterDays, day) >= goal
+    }
+
     fun recentSummary(days: List<DailyReading>, today: String, windowDays: Int = 7, dailyGoalMinutes: Int = 15): ReadingSummary {
         val endDate = runCatching { LocalDate.parse(today) }.getOrNull() ?: return ReadingSummary()
         val count = windowDays.coerceAtLeast(1)

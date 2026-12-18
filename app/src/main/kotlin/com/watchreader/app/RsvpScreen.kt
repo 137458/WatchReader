@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,9 +41,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -261,12 +266,21 @@ fun RsvpScreen(
             horizontalDp = rsvpTopHorizontal
         )
 
+        val stepTokens: (Int) -> Unit = { delta ->
+            completedBook = false
+            val targetIndex = Rsvp.stepIndex(index, delta, tokens.size)
+            index = targetIndex
+            tokens.getOrNull(targetIndex)?.let { reportPosition(it.start) }
+            if (prefs.haptics) vibration.onFocusStep()
+        }
+
         RsvpStage(
             currentToken = currentToken,
             playing = playing,
             fontFamily = remember(prefs.font) { resolveReaderFontFamily(prefs.font) },
             horizontalDp = metrics.readingHorizontalDp,
             modifier = Modifier.weight(1f),
+            onStep = stepTokens,
             onTogglePlay = {
                 val next = !playing
                 if (!next) {
@@ -287,12 +301,7 @@ fun RsvpScreen(
                 flushSession()
                 latestBack()
             },
-            onRewind = {
-                completedBook = false
-                val targetIndex = (index - 5).coerceAtLeast(0)
-                index = targetIndex
-                tokens.getOrNull(targetIndex)?.let { reportPosition(it.start) }
-            },
+            onRewind = { stepTokens(-5) },
             onTogglePlay = {
                 val next = !playing
                 if (!next) {
@@ -368,8 +377,13 @@ private fun RsvpStage(
     fontFamily: FontFamily,
     horizontalDp: Float,
     modifier: Modifier = Modifier,
+    onStep: (Int) -> Unit = {},
     onTogglePlay: () -> Unit
 ) {
+    val latestOnStep by rememberUpdatedState(onStep)
+    val density = LocalDensity.current
+    val stepThresholdPx = remember(density) { with(density) { 44.dp.toPx() } }
+    val edgeGuardPx = remember(density) { with(density) { 28.dp.toPx() } }
     val stageBorderColor by animateColorAsState(
         targetValue = if (playing) {
             M3MaterialTheme.colorScheme.outlineVariant
@@ -388,6 +402,45 @@ private fun RsvpStage(
             .clip(RoundedCornerShape(22.dp))
             .background(M3MaterialTheme.colorScheme.surfaceContainer)
             .border(BorderStroke(1.dp, stageBorderColor), RoundedCornerShape(22.dp))
+            .pointerInput(stepThresholdPx, edgeGuardPx) {
+                var startedInEdge = false
+                var totalDrag = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { start ->
+                        startedInEdge = start.x < edgeGuardPx
+                        totalDrag = 0f
+                    },
+                    onHorizontalDrag = { _, dragAmount ->
+                        if (!startedInEdge) totalDrag += dragAmount
+                    },
+                    onDragEnd = {
+                        if (!startedInEdge) {
+                            when {
+                                totalDrag <= -stepThresholdPx -> latestOnStep(5)
+                                totalDrag >= stepThresholdPx -> latestOnStep(-5)
+                            }
+                        }
+                        startedInEdge = false
+                        totalDrag = 0f
+                    },
+                    onDragCancel = {
+                        startedInEdge = false
+                        totalDrag = 0f
+                    }
+                )
+            }
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction("回退五词") {
+                        latestOnStep(-5)
+                        true
+                    },
+                    CustomAccessibilityAction("快进五词") {
+                        latestOnStep(5)
+                        true
+                    }
+                )
+            }
             .clickable(
                 role = Role.Button,
                 onClickLabel = if (playing) "暂停闪读" else "继续闪读",
@@ -464,7 +517,7 @@ private fun RsvpStage(
                     .background(reticleColor)
             )
             Text(
-                if (playing) "表冠调速 · 点按暂停" else "已暂停 · 点按继续",
+                if (playing) "滑±5词 · 点按暂停" else "已暂停 · 点按继续",
                 modifier = Modifier
                     .testTag("rsvp-hint")
                     .clip(CircleShape)

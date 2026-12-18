@@ -12,7 +12,8 @@ class CoreModelTest {
             readingSpeed = 5000,
             letterSpacingEm = 1.5f,
             dailyGoalMinutes = 999,
-            autoScrollSpeed = 2
+            autoScrollSpeed = 2,
+            brightness = 150
         ).bounded()
         assertEquals(26, p.textSize)
         assertEquals(1f, p.lineSpacing)
@@ -20,6 +21,11 @@ class CoreModelTest {
         assertEquals(0.12f, p.letterSpacingEm, 0.0001f)
         assertEquals(240, p.dailyGoalMinutes)
         assertEquals(12, p.autoScrollSpeed)
+        assertEquals(100, p.brightness)
+
+        assertEquals(0, Preferences(brightness = 5).bounded().brightness)
+        assertEquals(-1f, Preferences(brightness = 0).screenBrightnessOverride(), 0.0001f)
+        assertEquals(0.45f, Preferences(brightness = 45).screenBrightnessOverride(), 0.0001f)
     }
 
     @Test fun stateCodecRoundTripsExtendedPreferencesAndBookFlags() {
@@ -47,7 +53,8 @@ class CoreModelTest {
                 letterSpacingEm = 0.04f,
                 enhancedClean = true,
                 dailyGoalMinutes = 30,
-                autoScrollSpeed = 48
+                autoScrollSpeed = 48,
+                brightness = 45
             ),
             days = listOf(DailyReading("2026-12-15", 120))
         )
@@ -56,13 +63,16 @@ class CoreModelTest {
 
     @Test fun pinnedBooksAlwaysComeFirstAndFilterRespectsFinishedStatus() {
         val books = listOf(
-            Book("1", "B-Book", format = "TXT", bytes = 10, characters = 100, chapters = 1, progress = 100, openedAt = 30L, finished = true),
-            Book("2", "A-Book", format = "TXT", bytes = 10, characters = 100, chapters = 1, progress = 20, openedAt = 10L, pinned = true),
-            Book("3", "C-Book", format = "TXT", bytes = 10, characters = 100, chapters = 1, progress = 50, openedAt = 20L)
+            Book("1", "B-Book", author = "Alice", format = "TXT", bytes = 10, characters = 100, chapters = 1, progress = 100, openedAt = 30L, finished = true),
+            Book("2", "A-Book", author = "Bob", format = "TXT", bytes = 10, characters = 100, chapters = 1, progress = 20, openedAt = 10L, pinned = true),
+            Book("3", "C-Book", author = "Charlie", format = "TXT", bytes = 10, characters = 100, chapters = 1, progress = 50, openedAt = 20L)
         )
         assertEquals(listOf("2", "1", "3"), BookSorting.sort(books, SortMode.RECENT, ShelfFilter.ALL).map { it.id })
         assertEquals(listOf("2", "3"), BookSorting.sort(books, SortMode.RECENT, ShelfFilter.UNFINISHED).map { it.id })
         assertEquals(listOf("1"), BookSorting.sort(books, SortMode.RECENT, ShelfFilter.FINISHED).map { it.id })
+        assertEquals(listOf("2"), BookSorting.sort(books, SortMode.RECENT, ShelfFilter.ALL, query = "bob").map { it.id })
+        assertEquals(listOf("1"), BookSorting.sort(books, SortMode.RECENT, ShelfFilter.FINISHED, query = "B-book").map { it.id })
+        assertTrue(BookSorting.sort(books, SortMode.RECENT, ShelfFilter.UNFINISHED, query = "alice").isEmpty())
     }
 
     @Test fun librarySearchWithProgressReportsScanProgressAndCapsTotalHits() {
@@ -99,6 +109,17 @@ class CoreModelTest {
     @Test(expected = IllegalArgumentException::class)
     fun invalidStateIsNotSilentlyReplacedWithAnEmptyLibrary() {
         StateCodec.decode("{broken")
+    }
+
+    @Test fun stateCodecDefaultsMissingBrightnessAndRejectsOutOfRange() {
+        val encoded = StateCodec.encode(LibraryState(preferences = Preferences(brightness = 45)))
+        val withoutBrightness = encoded.replace("\"brightness\":45,", "")
+            .replace(",\"brightness\":45", "")
+        assertEquals(0, StateCodec.decode(withoutBrightness).preferences.brightness)
+
+        val invalid = encoded.replace("\"brightness\":45", "\"brightness\":5")
+        val failed = runCatching { StateCodec.decode(invalid) }.exceptionOrNull()
+        assertTrue(failed is IllegalArgumentException)
     }
 
     @Test fun shelfSortOrdersRecentTitleAndProgress() {

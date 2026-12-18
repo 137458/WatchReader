@@ -122,6 +122,7 @@ object StateCodec {
         put("enhancedClean", p.enhancedClean)
         put("dailyGoalMinutes", p.dailyGoalMinutes)
         put("autoScrollSpeed", p.autoScrollSpeed)
+        put("brightness", p.brightness)
     }
 
     private fun readPreferences(o: JSONObject) = Preferences(
@@ -146,7 +147,10 @@ object StateCodec {
         } else 15,
         autoScrollSpeed = if (o.has("autoScrollSpeed")) {
             requiredInt(o, "autoScrollSpeed").also { require(it in 12..120) { "滚屏速度无效" } }
-        } else 36
+        } else 36,
+        brightness = if (o.has("brightness")) {
+            requiredInt(o, "brightness").also { require(it == 0 || it in 10..100) { "屏幕亮度无效" } }
+        } else 0
     )
 
     private inline fun <reified T : Enum<T>> requiredEnum(json: JSONObject, key: String): T =

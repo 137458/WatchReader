@@ -3,18 +3,23 @@ package com.watchreader.app
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -33,7 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -122,12 +130,14 @@ internal fun Shelf(
     onToggleFinished: (Book) -> Unit = {}
 ) {
     var activeFilter by rememberSaveable(filter) { mutableStateOf(filter) }
+    var showQuickFilter by rememberSaveable { mutableStateOf(false) }
+    var shelfQuery by rememberSaveable { mutableStateOf("") }
     val metrics = rememberRoundMetrics()
     val horizontalPad = metrics.listHorizontalDp.dp
     val currentDay = rememberCurrentDay()
     val todayMinutes = remember(days, currentDay) { ReadingLedger.minutesForDay(days, currentDay) }
-    val orderedBooks = remember(books, sortMode, activeFilter) {
-        BookSorting.sort(books, sortMode, activeFilter)
+    val orderedBooks = remember(books, sortMode, activeFilter, shelfQuery) {
+        BookSorting.sort(books, sortMode, activeFilter, query = shelfQuery)
     }
 
     LaunchedEffect(books.isEmpty()) {
@@ -192,17 +202,60 @@ internal fun Shelf(
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1
                     )
-                    Text(
-                        "今日 $todayMinutes 分 · ${books.size} 本",
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
-                            .padding(horizontal = 7.dp, vertical = 1.dp),
-                        style = WearMaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
+                    Box(
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = if (showQuickFilter) "收起书架筛选" else "筛选书名或作者"
+                            ) {
+                                if (showQuickFilter && shelfQuery.isNotBlank()) {
+                                    shelfQuery = ""
+                                }
+                                showQuickFilter = !showQuickFilter
+                            }
+                            .semantics {
+                                contentDescription = if (showQuickFilter) "收起书架筛选" else "筛选书名或作者"
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (showQuickFilter || shelfQuery.isNotBlank()) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    }
+                                )
+                                .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "今日 $todayMinutes 分 · ${books.size} 本",
+                                style = WearMaterialTheme.typography.labelSmall,
+                                color = if (showQuickFilter || shelfQuery.isNotBlank()) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1
+                            )
+                            Icon(
+                                imageVector = if (showQuickFilter) Icons.Default.Close else Icons.Default.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(12.dp),
+                                tint = if (showQuickFilter || shelfQuery.isNotBlank()) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -283,6 +336,66 @@ internal fun Shelf(
                     itemRole = Role.Tab
                 )
             }
+            if (showQuickFilter) {
+                item(key = "shelf-quick-filter") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            BasicTextField(
+                                value = shelfQuery,
+                                onValueChange = { shelfQuery = it },
+                                singleLine = true,
+                                textStyle = WearMaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth(),
+                                decorationBox = { inner ->
+                                    if (shelfQuery.isEmpty()) {
+                                        Text(
+                                            "筛选书名或作者",
+                                            style = WearMaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    inner()
+                                }
+                            )
+                        }
+                        if (shelfQuery.isNotEmpty()) {
+                            Box(
+                                Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button) { shelfQuery = "" }
+                                    .semantics { contentDescription = "清除筛选" },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             if (orderedBooks.isEmpty()) {
                 item(key = "shelf-filter-empty") {
                     Column(
@@ -305,6 +418,7 @@ internal fun Shelf(
                             label = "显示全部",
                             onClick = {
                                 activeFilter = ShelfFilter.ALL
+                                shelfQuery = ""
                                 onFilterChange(ShelfFilter.ALL)
                             },
                             modifier = Modifier.fillMaxWidth(),

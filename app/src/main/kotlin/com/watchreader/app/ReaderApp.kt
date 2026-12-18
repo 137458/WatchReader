@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +64,7 @@ import com.watchreader.ui.WatchOverlay
 import com.watchreader.ui.WatchScaffold
 import com.watchreader.ui.WatchTheme
 import com.watchreader.ui.swipeBack
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 @Composable
@@ -162,6 +164,32 @@ fun ReaderApp(
             val keep = state.preferences.keepScreenOn && (page == ReaderPage.READER || page == ReaderPage.RSVP)
             if (keep) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        }
+        DisposableEffect(state.preferences.brightness) {
+            val window = (view.context as? android.app.Activity)?.window
+            if (window != null) {
+                val params = window.attributes
+                params.screenBrightness = state.preferences.screenBrightnessOverride()
+                window.attributes = params
+            }
+            onDispose {
+                if (window != null) {
+                    val params = window.attributes
+                    params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    window.attributes = params
+                }
+            }
+        }
+        val latestHaptics by rememberUpdatedState(state.preferences.haptics)
+        LaunchedEffect(model, hapticOutput) {
+            model.goalReachedEvents.collect {
+                if (latestHaptics) {
+                    hapticOutput.playTick()
+                    delay(120L)
+                    hapticOutput.playTick()
+                }
+                model.showMessage("今日阅读目标已达成")
+            }
         }
         Box(
             Modifier.fillMaxSize()
@@ -282,7 +310,8 @@ fun ReaderApp(
                                 hapticsEnabled = state.preferences.haptics,
                                 vibration = vibration,
                                 pad = pad,
-                                onDelete = { bookmarkId -> model.removeBookmark(current.book.id, bookmarkId) }
+                                onDelete = { bookmarkId -> model.removeBookmark(current.book.id, bookmarkId) },
+                                onUpdateNote = { bookmarkId, note -> model.updateBookmarkNote(current.book.id, bookmarkId, note) }
                             )
                         }
                         ReaderPage.RSVP -> opened?.let {

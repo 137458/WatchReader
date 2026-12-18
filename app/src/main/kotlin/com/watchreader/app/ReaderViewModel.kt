@@ -27,9 +27,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -91,6 +94,8 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     val searchBookId: StateFlow<String?> = _searchBookId.asStateFlow()
     private val _restore = MutableStateFlow<BackupPreview?>(null)
     val restore: StateFlow<BackupPreview?> = _restore.asStateFlow()
+    private val _goalReachedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val goalReachedEvents: SharedFlow<Unit> = _goalReachedEvents.asSharedFlow()
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -376,6 +381,24 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /**
+     * 更新指定书签的备注内容，自动去除首尾空白并限制最长 120 字。
+     */
+    fun updateBookmarkNote(bookId: String, bookmarkId: String, note: String) = viewModelScope.launch(Dispatchers.IO) {
+        if (bookId in deletedBookIds) return@launch
+        val cleanNote = note.trim().take(120)
+        recovery.runAfterRecovery {
+            if (bookId in deletedBookIds) return@runAfterRecovery
+            storage.updateBookWithoutLastChange(bookId) { book ->
+                book.copy(
+                    bookmarks = book.bookmarks.map { mark ->
+                        if (mark.id == bookmarkId) mark.copy(note = cleanNote) else mark
+                    }
+                )
+            }
+        }
+    }
+
     fun delete(book: Book) = viewModelScope.launch(Dispatchers.IO) {
         deletedBookIds.add(book.id)
         closeBookIfMatches(book.id)
@@ -461,8 +484,16 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     fun recordReading(seconds: Long) = viewModelScope.launch(Dispatchers.IO) {
         if (seconds <= 0) return@launch
         val day = LocalDate.now().toString()
+        var reachedNow = false
         recovery.runAfterRecovery {
-            store.update { state -> state.copy(days = ReadingLedger.add(state.days, day, seconds)) }
+            store.update { state ->
+                val updatedDays = ReadingLedger.add(state.days, day, seconds)
+                reachedNow = ReadingLedger.crossedDailyGoal(state.days, updatedDays, day, state.preferences.dailyGoalMinutes)
+                state.copy(days = updatedDays)
+            }
+        }
+        if (reachedNow) {
+            _goalReachedEvents.tryEmit(Unit)
         }
     }
 

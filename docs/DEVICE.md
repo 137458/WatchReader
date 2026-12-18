@@ -14,7 +14,7 @@ The app launched and ColorOS `dumpsys vibrator` recorded a WatchReader request t
 
 ## Remaining Device Checks
 
-- Crown direction and response at slow and fast rotation, scroll boundaries, and focus-wheel navigation.
+- Crown direction and response at slow and fast rotation, scroll boundaries, and continuous scrolling across all lists and overlays.
 - Round-screen clipping and touch targets across the full UI.
 - Subjective haptic feel, return gestures, and the full Wear Compose component set on this ROM.
 - LAN upload and backup/restore through the device's network and file-picker stack.

@@ -91,4 +91,11 @@ class RsvpTest {
         assertEquals(22, finalPlan.nextWindowStart)
         assertTrue(finalPlan.reachesDocumentEnd)
     }
+
+    @Test fun stepIndexClampsWithinTokenBounds() {
+        assertEquals(0, Rsvp.stepIndex(0, -5, 10))
+        assertEquals(7, Rsvp.stepIndex(2, 5, 10))
+        assertEquals(9, Rsvp.stepIndex(7, 5, 10))
+        assertEquals(0, Rsvp.stepIndex(3, 5, 0))
+    }
 }

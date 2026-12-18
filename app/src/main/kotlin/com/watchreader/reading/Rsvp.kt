@@ -14,6 +14,14 @@ data class RsvpWindowChunk(
 object Rsvp {
     const val WINDOW_CHARS = 64 * 1024
 
+    /**
+     * 计算 RSVP 微步跳转后的目标索引，并在空列表时安全返回 0。
+     */
+    fun stepIndex(currentIndex: Int, delta: Int, tokenCount: Int): Int {
+        if (tokenCount <= 0) return 0
+        return (currentIndex + delta).coerceIn(0, tokenCount - 1)
+    }
+
     private val SENTENCE_END_PUNCTUATION = setOf('。', '！', '？', '.', '!', '?', '…')
     private val CLAUSE_PUNCTUATION = setOf('，', '、', '；', '：', ',', ';', ':', '—')
     private val LEADING_PUNCTUATION = setOf('“', '‘', '「', '『', '（', '(', '【', '《', '[', '<')

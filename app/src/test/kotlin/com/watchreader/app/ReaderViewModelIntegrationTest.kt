@@ -4,6 +4,7 @@ import android.app.Application
 import com.watchreader.core.Book
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -140,6 +141,45 @@ class ReaderViewModelIntegrationTest {
         assertTrue(finalHits.none { it.bookId == bookB.id })
         assertEquals(1, finalProgress.totalBooks)
         assertEquals(1, finalProgress.scannedBooks)
+    }
+
+    @Test fun updateBookmarkNotePersistsTrimmedValueAndAllowsClearing() = runBlocking {
+        val book = importSync("note.txt", "第一章\n海风穿过窗户，带来淡淡盐味。")
+        model.open(book).join()
+        model.addBookmark(book.id, 4, label = "海风").join()
+        val markId = awaitBookCondition(book.id) { it.bookmarks.isNotEmpty() }.bookmarks.single().id
+
+        model.updateBookmarkNote(book.id, markId, "  夜读喜欢这句  ").join()
+        val withNote = awaitBookCondition(book.id) { it.bookmarks.single().note == "夜读喜欢这句" }
+        assertEquals("夜读喜欢这句", withNote.bookmarks.single().note)
+
+        model.updateBookmarkNote(book.id, markId, "   ").join()
+        val cleared = awaitBookCondition(book.id) { it.bookmarks.single().note.isEmpty() }
+        assertEquals("", cleared.bookmarks.single().note)
+    }
+
+    @Test fun recordReadingEmitsGoalReachedEventOncePerCrossing() = runBlocking {
+        val events = mutableListOf<Unit>()
+        val job = launch(kotlinx.coroutines.Dispatchers.Unconfined) {
+            model.goalReachedEvents.collect { events.add(it) }
+        }
+        try {
+            model.recordReading(14 * 60L).join()
+            delay(30)
+            assertEquals(0, events.size)
+
+            model.recordReading(60L).join()
+            withTimeout(2_000) {
+                while (events.isEmpty()) delay(15)
+            }
+            assertEquals(1, events.size)
+
+            model.recordReading(120L).join()
+            delay(50)
+            assertEquals(1, events.size)
+        } finally {
+            job.cancel()
+        }
     }
 
     class IsolatedApplication : Application() {

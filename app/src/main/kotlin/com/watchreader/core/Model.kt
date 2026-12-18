@@ -61,15 +61,24 @@ data class Preferences(
     val letterSpacingEm: Float = 0f,
     val enhancedClean: Boolean = false,
     val dailyGoalMinutes: Int = 15,
-    val autoScrollSpeed: Int = 36
+    val autoScrollSpeed: Int = 36,
+    val brightness: Int = 0
 ) {
+    /**
+     * 换算为 WindowManager.LayoutParams.screenBrightness；0 表示跟随系统（-1f）。
+     */
+    fun screenBrightnessOverride(): Float {
+        return if (brightness < 10) -1f else brightness.coerceIn(10, 100) / 100f
+    }
+
     fun bounded() = copy(
         textSize = textSize.coerceIn(12, 26),
         lineSpacing = lineSpacing.coerceIn(1f, 2f),
         readingSpeed = readingSpeed.coerceIn(60, 900),
         letterSpacingEm = letterSpacingEm.coerceIn(0f, 0.12f),
         dailyGoalMinutes = dailyGoalMinutes.coerceIn(5, 240),
-        autoScrollSpeed = autoScrollSpeed.coerceIn(12, 120)
+        autoScrollSpeed = autoScrollSpeed.coerceIn(12, 120),
+        brightness = if (brightness < 10) 0 else brightness.coerceIn(10, 100)
     )
 }
 
@@ -107,11 +116,26 @@ data class ChapterInfo(val title: String, val start: Int, val end: Int) {
 }
 
 object BookSorting {
-    fun sort(books: List<Book>, mode: SortMode, filter: ShelfFilter = ShelfFilter.ALL): List<Book> {
+    fun sort(
+        books: List<Book>,
+        mode: SortMode,
+        filter: ShelfFilter = ShelfFilter.ALL,
+        query: String = ""
+    ): List<Book> {
+        val normalizedQuery = query.trim()
         val filtered = when (filter) {
             ShelfFilter.ALL -> books
             ShelfFilter.UNFINISHED -> books.filterNot { it.isFinished }
             ShelfFilter.FINISHED -> books.filter { it.isFinished }
+        }.let { list ->
+            if (normalizedQuery.isEmpty()) {
+                list
+            } else {
+                list.filter { book ->
+                    book.title.contains(normalizedQuery, ignoreCase = true) ||
+                        book.author.contains(normalizedQuery, ignoreCase = true)
+                }
+            }
         }
         val comparator = when (mode) {
             SortMode.RECENT -> compareByDescending<Book> { it.pinned }.thenByDescending { it.openedAt }

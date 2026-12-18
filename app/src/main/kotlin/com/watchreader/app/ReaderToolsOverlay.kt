@@ -44,6 +44,7 @@ import com.watchreader.ui.WatchSectionHeader
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 private val AUTO_SCROLL_SPEED_STEPS = listOf(24, 36, 54, 78)
+private val BRIGHTNESS_STEPS = listOf(0, 20, 45, 75, 100)
 
 /**
  * 阅读页工具面板：聚合目录、书签、闪读、书内搜索、自动滚屏、快速寻道与实时排版控制。
@@ -102,6 +103,9 @@ internal fun ReaderToolsOverlay(
     }
     val nextSpeed = AUTO_SCROLL_SPEED_STEPS.firstOrNull { it > prefs.autoScrollSpeed }
         ?: AUTO_SCROLL_SPEED_STEPS.first()
+    val brightnessLabel = if (prefs.brightness <= 0) "亮度·系统" else "亮度·${prefs.brightness}%"
+    val nextBrightness = BRIGHTNESS_STEPS.firstOrNull { it > prefs.brightness }
+        ?: BRIGHTNESS_STEPS.first()
 
     CrownScalingList(
         crown = crown,
@@ -266,6 +270,24 @@ internal fun ReaderToolsOverlay(
                     onClick = { model.updatePreferences { it.copy(tapMode = nextTap) } },
                     modifier = Modifier.weight(1f),
                     tone = WatchActionTone.SURFACE,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                )
+            }
+        }
+        item(key = "tools-brightness-autoadvance") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                WatchActionButton(
+                    label = brightnessLabel,
+                    onClick = { model.updatePreferences { it.copy(brightness = nextBrightness) } },
+                    modifier = Modifier.weight(1f),
+                    tone = if (prefs.brightness > 0) WatchActionTone.TONAL else WatchActionTone.SURFACE,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                )
+                WatchActionButton(
+                    label = if (prefs.autoAdvance) "续滚·开" else "进书续滚",
+                    onClick = { model.updatePreferences { it.copy(autoAdvance = !it.autoAdvance) } },
+                    modifier = Modifier.weight(1f),
+                    tone = if (prefs.autoAdvance) WatchActionTone.TONAL else WatchActionTone.SURFACE,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                 )
             }

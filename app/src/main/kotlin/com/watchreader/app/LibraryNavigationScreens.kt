@@ -2,6 +2,7 @@ package com.watchreader.app
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Icon
@@ -31,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -48,10 +51,12 @@ import androidx.wear.compose.material3.RevealDirection
 import androidx.wear.compose.material3.SwipeToReveal
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.rememberRevealState
+import com.watchreader.core.Bookmark
 import com.watchreader.device.GearVibration
 import com.watchreader.ui.CrownScalingList
 import com.watchreader.ui.WatchActionButton
 import com.watchreader.ui.WatchActionTone
+import com.watchreader.ui.WatchOverlay
 import com.watchreader.ui.rememberRoundMetrics
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
@@ -234,16 +239,21 @@ fun BookmarkScreen(
     hapticsEnabled: Boolean,
     vibration: GearVibration,
     pad: PaddingValues,
-    onDelete: (String) -> Unit = {}
+    onDelete: (String) -> Unit = {},
+    onUpdateNote: (String, String) -> Unit = { _, _ -> }
 ) {
     val bookmarks = open.book.bookmarks
     val documentLength = open.document.index.length.coerceAtLeast(1)
     val metrics = rememberRoundMetrics()
     val listHorizontal = metrics.listHorizontalDp.dp
+    var editingBookmark by remember(open.book.id) { mutableStateOf<Bookmark?>(null) }
+    var noteDraft by remember(open.book.id) { mutableStateOf("") }
+    val suspendedCrown = remember { MutableSharedFlow<Float>() }
+    val listCrown = if (editingBookmark != null) suspendedCrown else crown
 
     Box(Modifier.fillMaxSize()) {
         CrownScalingList(
-            crown = crown,
+            crown = listCrown,
             hapticsEnabled = hapticsEnabled,
             vibration = vibration,
             modifier = Modifier.fillMaxSize(),
@@ -386,19 +396,33 @@ fun BookmarkScreen(
                                     )
                                 }
                                 if (confirmDelete) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        WatchActionButton(
-                                            label = "删除",
-                                            onClick = { onDelete(bookmark.id) },
-                                            modifier = Modifier.weight(1f),
-                                            tone = WatchActionTone.DESTRUCTIVE,
-                                            shape = RoundedCornerShape(14.dp),
-                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
-                                        )
+                                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            WatchActionButton(
+                                                label = "备注",
+                                                onClick = {
+                                                    confirmDelete = false
+                                                    noteDraft = bookmark.note
+                                                    editingBookmark = bookmark
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                                tone = WatchActionTone.TONAL,
+                                                shape = RoundedCornerShape(14.dp),
+                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                                            )
+                                            WatchActionButton(
+                                                label = "删除",
+                                                onClick = { onDelete(bookmark.id) },
+                                                modifier = Modifier.weight(1f),
+                                                tone = WatchActionTone.DESTRUCTIVE,
+                                                shape = RoundedCornerShape(14.dp),
+                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                                            )
+                                        }
                                         WatchActionButton(
                                             label = "取消",
                                             onClick = { confirmDelete = false },
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.fillMaxWidth(),
                                             tone = WatchActionTone.OUTLINED,
                                             shape = RoundedCornerShape(14.dp),
                                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
@@ -425,6 +449,79 @@ fun BookmarkScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+        editingBookmark?.let { target ->
+            WatchOverlay(
+                title = "书签备注",
+                crown = crown,
+                hapticsEnabled = hapticsEnabled,
+                vibration = vibration,
+                onDismiss = { editingBookmark = null }
+            ) {
+                item(key = "note-input") {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(M3MaterialTheme.colorScheme.surfaceContainer)
+                            .border(BorderStroke(1.dp, M3MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        BasicTextField(
+                            value = noteDraft,
+                            onValueChange = { noteDraft = it.take(120) },
+                            textStyle = MaterialTheme.typography.bodySmall.copy(color = M3MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(M3MaterialTheme.colorScheme.primary),
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth(),
+                            decorationBox = { inner ->
+                                if (noteDraft.isEmpty()) {
+                                    Text(
+                                        "输入备注（最多 120 字）",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = M3MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                inner()
+                            }
+                        )
+                    }
+                }
+                item(key = "note-save") {
+                    WatchActionButton(
+                        label = "保存备注",
+                        onClick = {
+                            onUpdateNote(target.id, noteDraft)
+                            editingBookmark = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        tone = WatchActionTone.PRIMARY
+                    )
+                }
+                if (target.note.isNotBlank()) {
+                    item(key = "note-clear") {
+                        WatchActionButton(
+                            label = "清空备注",
+                            onClick = {
+                                onUpdateNote(target.id, "")
+                                editingBookmark = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            tone = WatchActionTone.DESTRUCTIVE
+                        )
+                    }
+                }
+                item(key = "note-cancel") {
+                    WatchActionButton(
+                        label = "取消",
+                        onClick = { editingBookmark = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        tone = WatchActionTone.OUTLINED
+                    )
                 }
             }
         }

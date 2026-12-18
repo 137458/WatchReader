@@ -190,6 +190,10 @@ internal object BackupValidator {
         if (preferences.has("autoScrollSpeed")) {
             require(integerField(preferences, "autoScrollSpeed") in 12L..120L) { "滚屏速度无效" }
         }
+        if (preferences.has("brightness")) {
+            val brightness = integerField(preferences, "brightness")
+            require(brightness == 0L || brightness in 10L..100L) { "屏幕亮度无效" }
+        }
     }
 
     private fun validateDaysJson(json: JSONObject) {

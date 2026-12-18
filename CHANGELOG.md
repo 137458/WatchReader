@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- Add in-app brightness override (`Preferences.brightness`, system / 20% / 45% / 75% / 100%) with `StateCodec` / `BackupValidator` compatibility, window lifecycle restoration, and Settings/ReaderTools controls.
+- Wire `Preferences.autoAdvance` as a once-per-open auto-scroll trigger in `ReaderScreen` with toggles in Settings and ReaderTools.
+- Add bookmark note editing/clearing overlay in `BookmarkScreen` (`ReaderViewModel.updateBookmarkNote`), first-crossing daily reading goal haptic celebration (`ReadingLedger.crossedDailyGoal` + `ReaderViewModel.goalReachedEvents`), the 4th line-spacing tier (`1.85f`), RSVP horizontal swipe `±5` word stepping (`Rsvp.stepIndex`), and a collapsible title/author quick filter on `ShelfScreen` (`BookSorting.sort(..., query)`).
 - Add shared watch UI control primitives in `WatchControls.kt` (`WatchActionButton`, `WatchCompactGridButton`, `WatchSectionHeader`, `WatchSegmentedSelector`, and `watchSliderColors`) plus `RoundLayout.bandHorizontalDp` chord-width calculation for round-watch bands.
 - Add in-place long-press delete confirmation on bookmark cards and day-indexed bar labels on `WeeklyReadingCard`.
 - Add deep FB2 and Markdown parsing with XML/BOM charset detection, footnote/binary filtering, ATX heading chapter extraction (skipping fenced code blocks), inline markdown cleanup with aligned UTF-16 offsets, and explicit chapter propagation in `BookStorage.import`.
@@ -37,6 +40,7 @@
 - Bridge Material 3 roles into Wear Compose, use compact theme/font choices, and expose custom controls and blocking overlays with accessibility semantics.
 
 ### Fixed
+- Align `docs/DEVICE.md` with the unified crown continuous scrolling policy, removing stale discrete focus-wheel references.
 - Sync `WearLocalContentColor` with `MaterialTheme.colorScheme.onBackground` in `WatchTheme` and `WatchScaffold` and apply explicit semantic text colors in `RsvpScreen` and `ReaderToolsOverlay`, fixing white-on-light invisible text in light display mode.
 - Center-align all watch button contents via `WatchActionButton`, replace `RsvpStage` overlapping footer overlay with a vertical 3-band layout, and fix `RsvpBottomControls` button sizing/circle shapes so all three controls render symmetrically without clipping or squashing.
 - Enable edge-to-edge display and hide system status/navigation bars on `WristActivity` / `WatchTheme` (with transient swipe reveal), and resolve `rememberRoundMetrics()` dimensions from `LocalWindowInfo.current.containerDpSize` so non-Wear round watch ROMs and emulators do not clip the viewport with system bars.

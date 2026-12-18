@@ -240,6 +240,15 @@ private fun ScalingLazyListScope.settingsSwitchItems(
             secondaryLabel = { Text("自动规范段首两格缩进") }
         )
     }
+    item(key = "pref-auto-advance") {
+        WearSwitchButton(
+            checked = prefs.autoAdvance,
+            onCheckedChange = { checked -> model.updatePreferences { it.copy(autoAdvance = checked) } },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("进书自动滚屏") },
+            secondaryLabel = { Text("打开书籍时按当前速度自动滚屏") }
+        )
+    }
 }
 
 private fun ScalingLazyListScope.settingsChoiceSections(
@@ -253,7 +262,8 @@ private fun ScalingLazyListScope.settingsChoiceSections(
         choices = listOf(
             1.2f to "紧凑",
             1.35f to "标准",
-            1.6f to "宽松"
+            1.6f to "宽松",
+            1.85f to "疏朗"
         ),
         matches = { a, b -> abs(a - b) < 0.05f },
         onSelected = { spacing -> model.updatePreferences { it.copy(lineSpacing = spacing) } }
@@ -291,6 +301,19 @@ private fun ScalingLazyListScope.settingsChoiceSections(
             DisplayMode.NIGHT_RED to "夜视"
         ),
         onSelected = { mode -> model.updatePreferences { it.copy(display = mode) } }
+    )
+    settingChoiceSection(
+        keyPrefix = "brightness",
+        label = "屏幕亮度",
+        selected = prefs.brightness,
+        choices = listOf(
+            0 to "系统",
+            20 to "20%",
+            45 to "45%",
+            75 to "75%",
+            100 to "100%"
+        ),
+        onSelected = { level -> model.updatePreferences { it.copy(brightness = level) } }
     )
     settingChoiceSection(
         keyPrefix = "font",

@@ -92,4 +92,16 @@ class ReadingLedgerTest {
         assertEquals(0.5f, higherGoal.todayGoalFraction)
         org.junit.Assert.assertFalse(higherGoal.goalReachedToday)
     }
+
+    @Test fun crossedDailyGoalTriggersOnlyOnFirstTransitionToReached() {
+        val before = listOf(DailyReading("2026-12-19", 840))
+        val stillShort = ReadingLedger.add(before, "2026-12-19", 30)
+        val reached = ReadingLedger.add(stillShort, "2026-12-19", 30)
+        val alreadyReached = ReadingLedger.add(reached, "2026-12-19", 120)
+
+        org.junit.Assert.assertFalse(ReadingLedger.crossedDailyGoal(before, stillShort, "2026-12-19", 15))
+        org.junit.Assert.assertTrue(ReadingLedger.crossedDailyGoal(stillShort, reached, "2026-12-19", 15))
+        org.junit.Assert.assertFalse(ReadingLedger.crossedDailyGoal(reached, alreadyReached, "2026-12-19", 15))
+        org.junit.Assert.assertFalse(ReadingLedger.crossedDailyGoal(emptyList(), reached, "2026-12-20", 15))
+    }
 }
