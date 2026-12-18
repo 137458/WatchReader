@@ -3,11 +3,9 @@ package com.watchreader
 import android.app.Application
 import android.os.SystemClock
 import android.view.InputDevice
-import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -56,12 +54,12 @@ class WristInputTest {
         activity.pause().stop().destroy()
     }
 
-    @Test fun rotaryEventsReachTheOffscreenRestoreAction() {
-        selectRestoreWithEvents(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 20f)
+    @Test fun rotaryEventsScrollEmptyShelfToRestoreAndBack() {
+        scrollEmptyShelfWithCrown(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 20f, -20f)
     }
 
-    @Test fun mouseStyleCrownEventsReachTheOffscreenRestoreAction() {
-        selectRestoreWithEvents(InputDevice.SOURCE_MOUSE, MotionEvent.AXIS_VSCROLL, -20f)
+    @Test fun mouseStyleCrownEventsScrollEmptyShelfToRestoreAndBack() {
+        scrollEmptyShelfWithCrown(InputDevice.SOURCE_MOUSE, MotionEvent.AXIS_VSCROLL, -20f, 20f)
     }
 
     @Test fun populatedShelfCrownScrollsThroughBooksInBothDirections() {
@@ -84,7 +82,6 @@ class WristInputTest {
         val topTitle = ordered.first().title
         val bottomTitle = ordered.last().title
         compose.waitUntil(timeoutMillis = 5_000) { activity.get().crown.subscriptionCount.value == 1 }
-        compose.waitUntil(timeoutMillis = 5_000) { activity.get().focusCrown.subscriptionCount.value == 0 }
         compose.onNodeWithText(topTitle).assertIsDisplayed()
         val rotarySteps = scrollUntilDisplayed(
             InputDevice.SOURCE_ROTARY_ENCODER,
@@ -131,39 +128,42 @@ class WristInputTest {
         compose.onNodeWithText("保持亮屏").assertIsDisplayed()
     }
 
-    @Test fun transferPageUsesDiscreteFocusCrownForItsActions() {
+    @Test fun transferPageUsesContinuousCrownScrolling() {
         compose.onNodeWithText("传书").performClick()
-        compose.waitUntil(timeoutMillis = 5_000) {
-            activity.get().focusCrown.subscriptionCount.value == 1
-        }
-
-        assertEquals(0, activity.get().crown.subscriptionCount.value)
-        compose.onNodeWithText("开启服务").assertIsDisplayed().assertIsSelected()
-
-        compose.runOnIdle {
-            assertTrue(activity.get().focusCrown.tryEmit(60f))
-            assertTrue(activity.get().focusCrown.tryEmit(60f))
-        }
-        awaitDisplayed("返回书架")
-        compose.onNodeWithText("返回书架").assertIsDisplayed().assertIsSelected()
-
-        compose.runOnIdle {
-            assertTrue(activity.get().focusCrown.tryEmit(-60f))
-            assertTrue(activity.get().focusCrown.tryEmit(-60f))
-        }
         awaitDisplayed("开启服务")
-        compose.onNodeWithText("开启服务").assertIsSelected()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            activity.get().crown.subscriptionCount.value == 1
+        }
+
+        val steps = scrollUntilDisplayed(
+            InputDevice.SOURCE_ROTARY_ENCODER,
+            MotionEvent.AXIS_SCROLL,
+            20f,
+            "返回书架"
+        )
+        compose.onNodeWithText("返回书架").assertIsDisplayed()
+
+        repeat(steps + 4) {
+            dispatchBurst(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, -20f, 1)
+        }
+        awaitDisplayed("无线传书")
+        compose.onNodeWithText("无线传书").assertIsDisplayed()
     }
 
-    @Test fun emptyShelfCrownUpdatesFocusCueAlongsideSelection() {
-        compose.onNodeWithText("表冠·导入").assertIsDisplayed()
-
-        dispatchBurst(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 20f, 2)
-        compose.onNodeWithText("表冠·搜索").assertIsDisplayed()
-        compose.onNodeWithText("搜索").assertIsDisplayed().assertIsSelected()
-
-        dispatchBurst(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 20f, 6)
-        compose.onNodeWithText("恢复").assertIsDisplayed().assertIsSelected()
+    @Test fun emptyShelfHasNoDiscreteCrownCueAndKeepsContinuousScrolling() {
+        assertTrue(
+            "统一表冠滚动模式下空书架不应再显示离散焦轮提示",
+            compose.onAllNodes(androidx.compose.ui.test.hasText("表冠·", substring = true))
+                .fetchSemanticsNodes().isEmpty()
+        )
+        assertEquals(1, activity.get().crown.subscriptionCount.value)
+        scrollUntilDisplayed(
+            InputDevice.SOURCE_ROTARY_ENCODER,
+            MotionEvent.AXIS_SCROLL,
+            20f,
+            "恢复"
+        )
+        compose.onNodeWithText("恢复").assertIsDisplayed()
     }
 
     @Test fun populatedShelfCrownCanScrollUpToTopHeader() {
@@ -223,14 +223,12 @@ class WristInputTest {
         }
     }
 
-    @Test fun emptyShelfCenterKeyActivatesFocusedAction() {
-        dispatchBurst(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 20f, 6)
-        compose.onNodeWithText("表冠·设置").assertIsDisplayed()
+    @Test fun emptyShelfScrollsDirectlyToSettingsAndRestore() {
+        scrollUntilDisplayed(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 2f, "恢复")
+        compose.onNodeWithText("恢复").assertIsDisplayed()
 
-        compose.runOnIdle {
-            activity.get().dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
-            activity.get().dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
-        }
+        scrollUntilDisplayed(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, -2f, "设置")
+        compose.onNodeWithText("设置").assertIsDisplayed().performClick()
         awaitDisplayed("保持亮屏")
         compose.onNodeWithText("保持亮屏").assertIsDisplayed()
     }
@@ -279,22 +277,20 @@ class WristInputTest {
         awaitDisplayed("星海航路")
     }
 
-    private fun selectRestoreWithEvents(source: Int, axis: Int, value: Float) {
+    private fun scrollEmptyShelfWithCrown(source: Int, axis: Int, downValue: Float, upValue: Float) {
+        assertEquals(1, activity.get().crown.subscriptionCount.value)
         compose.onNodeWithText("恢复").assertIsNotDisplayed()
 
-        repeat(8) {
-            compose.runOnIdle {
-                val event = scrollEvent(source, axis, value)
-                try {
-                    assertTrue(activity.get().dispatchGenericMotionEvent(event))
-                } finally {
-                    event.recycle()
-                }
-            }
-            compose.waitForIdle()
-        }
+        val downSteps = scrollUntilDisplayed(source, axis, downValue, "恢复")
+        compose.onNodeWithText("恢复").assertIsDisplayed()
+        compose.onNodeWithText("WatchReader").assertIsNotDisplayed()
 
-        compose.onNodeWithText("恢复").assertIsDisplayed().assertIsSelected()
+        repeat(downSteps + 8) {
+            dispatchBurst(source, axis, upValue, 1)
+        }
+        awaitDisplayed("WatchReader")
+        compose.onNodeWithText("WatchReader").assertIsDisplayed()
+        compose.onNodeWithText("恢复").assertIsNotDisplayed()
     }
 
     private fun dispatchBurst(source: Int, axis: Int, value: Float, count: Int) {

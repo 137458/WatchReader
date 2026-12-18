@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -40,7 +39,6 @@ import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.OutlinedButton as WearOutlinedButton
 import androidx.wear.compose.material3.Slider as WearSlider
 import androidx.wear.compose.material3.Text
-import com.watchreader.device.CrownEventCollector
 import com.watchreader.device.GearVibration
 import com.watchreader.reading.SeekPlanner
 import com.watchreader.ui.CrownScalingList
@@ -76,22 +74,6 @@ internal fun ReaderSeekOverlay(
 
     BackHandler(onBack = onCancel)
 
-    LaunchedEffect(open.book.id, crown, hapticsEnabled) {
-        var carry = 0f
-        CrownEventCollector.collect(crown) { delta ->
-            carry += delta
-            val steps = (carry / 36f).toInt()
-            if (steps != 0) {
-                carry -= steps * 36f
-                val next = (targetPercent + steps).coerceIn(0, 100)
-                if (next != targetPercent) {
-                    targetPercent = next
-                    if (hapticsEnabled) vibration.onFocusStep()
-                }
-            }
-        }
-    }
-
     Box(
         Modifier
             .fillMaxSize()
@@ -102,7 +84,7 @@ internal fun ReaderSeekOverlay(
             crown = crown,
             hapticsEnabled = hapticsEnabled,
             vibration = vibration,
-            rotaryEnabled = false,
+            rotaryEnabled = true,
             modifier = Modifier.fillMaxSize(),
             showEdgeFade = true,
             autoCentering = AutoCenteringParams(itemIndex = 1),

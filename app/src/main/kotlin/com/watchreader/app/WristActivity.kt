@@ -23,8 +23,7 @@ import kotlinx.coroutines.launch
 
 class WristActivity : ComponentActivity() {
     internal val crown = MutableSharedFlow<Float>(extraBufferCapacity = 64)
-    internal val focusCrown = MutableSharedFlow<Float>(extraBufferCapacity = 64)
-    private val crownEvents = Channel<CrownMotion>(Channel.UNLIMITED)
+    private val crownEvents = Channel<Float>(Channel.UNLIMITED)
     private val model by lazy { ViewModelProvider(this)[ReaderViewModel::class.java] }
     private val picker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.importUris(it) }
     private val restorePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::previewRestoreUri) }
@@ -35,10 +34,9 @@ class WristActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lifecycleScope.launch {
-            for (event in crownEvents) {
+            for (pixels in crownEvents) {
                 try {
-                    crown.emit(event.scrollPixels)
-                    focusCrown.emit(event.focusPixels)
+                    crown.emit(pixels)
                 } catch (cancelled: CancellationException) {
                     if (!currentCoroutineContext().isActive) throw cancelled
                 }
@@ -47,7 +45,7 @@ class WristActivity : ComponentActivity() {
         val gearThreshold = Settings.System.getInt(contentResolver, "crown_vibrator_instance", 24)
         setContent {
             ReaderApp(
-                model, crown, focusCrown, gearThreshold,
+                model, crown, gearThreshold,
                 onImport = { picker.launch(arrayOf("text/*", "application/epub+zip", "application/xhtml+xml", "application/x-fictionbook+xml", "application/x-mobipocket-ebook")) },
                 onBackup = { backupSaver.launch("watchreader-backup.zip") },
                 onRestore = { restorePicker.launch(arrayOf("application/zip")) }
@@ -74,13 +72,9 @@ class WristActivity : ComponentActivity() {
         val systemFactor = ViewConfiguration.get(this).scaledVerticalScrollFactor
         val pixels = CrownInput.pixels(raw, systemFactor)
         if (pixels == 0) return super.dispatchGenericMotionEvent(event)
-        return crownEvents.trySend(
-            CrownMotion(pixels.toFloat(), CrownInput.focusPixels(raw, systemFactor))
-        ).isSuccess || super.dispatchGenericMotionEvent(event)
+        return crownEvents.trySend(pixels.toFloat()).isSuccess || super.dispatchGenericMotionEvent(event)
     }
 }
-
-private data class CrownMotion(val scrollPixels: Float, val focusPixels: Float)
 
 internal object SharedImportUris {
     fun extract(intent: Intent?): List<Uri> {

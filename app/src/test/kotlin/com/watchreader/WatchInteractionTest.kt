@@ -143,7 +143,6 @@ class WatchInteractionTest {
 
     @Test fun bookshelfCardsScrollToBothEndsWithTheCrown() {
         val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
-        val focusCrown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
         val vibration = GearVibration(24, {}, {})
         val books = List(12) { index ->
             Book(
@@ -162,7 +161,6 @@ class WatchInteractionTest {
                 importing = ImportProgress(),
                 hapticsEnabled = false,
                 crown = crown,
-                focusCrown = focusCrown,
                 vibration = vibration,
                 pad = PaddingValues(0.dp),
                 import = {},
@@ -311,7 +309,6 @@ class WatchInteractionTest {
 
     @Test fun emptyShelfShowsAllEightSupportedFormats() {
         val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
-        val focusCrown = MutableSharedFlow<Float>(extraBufferCapacity = 8)
         val vibration = GearVibration(24, {}, {})
         setContent {
             Shelf(
@@ -320,7 +317,6 @@ class WatchInteractionTest {
                 importing = ImportProgress(),
                 hapticsEnabled = false,
                 crown = crown,
-                focusCrown = focusCrown,
                 vibration = vibration,
                 pad = PaddingValues(0.dp),
                 import = {},
@@ -334,20 +330,13 @@ class WatchInteractionTest {
             )
         }
 
-        compose.waitUntil { focusCrown.subscriptionCount.value == 1 }
-        compose.runOnIdle {
-            repeat(4) { focusCrown.tryEmit(60f) }
-        }
-        compose.waitUntil {
-            compose.onAllNodesWithText("支持 TXT · MD · HTML · FB2 · EPUB · MOBI · PRC · AZW")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        compose.waitUntil { crown.subscriptionCount.value == 1 }
+        scrollCrownUntilTextFound(crown, "支持 TXT · MD · HTML · FB2 · EPUB · MOBI · PRC · AZW")
         compose.onNodeWithText("支持 TXT · MD · HTML · FB2 · EPUB · MOBI · PRC · AZW").assertIsDisplayed()
     }
 
     @Test fun shelfFilterPillsFilterBooksAndShowPinAndFinishedBadges() {
         val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
-        val focusCrown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
         val vibration = GearVibration(24, {}, {})
         val normalBook = Book("b1", "普通未读", format = "TXT", bytes = 10, characters = 100, chapters = 1, openedAt = 300L)
         val pinnedBook = Book("b2", "置顶未读", format = "Markdown", bytes = 10, characters = 100, chapters = 1, openedAt = 100L, pinned = true)
@@ -361,7 +350,6 @@ class WatchInteractionTest {
                 importing = ImportProgress(),
                 hapticsEnabled = false,
                 crown = crown,
-                focusCrown = focusCrown,
                 vibration = vibration,
                 pad = PaddingValues(0.dp),
                 import = {},
@@ -401,7 +389,6 @@ class WatchInteractionTest {
 
     @Test fun bookCardLongPressRevealsPinFinishAndDeleteActions() {
         val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
-        val focusCrown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
         val vibration = GearVibration(24, {}, {})
         var book by mutableStateOf(
             Book("pin-1", "长按测试书", format = "EPUB", bytes = 10, characters = 100, chapters = 1)
@@ -417,7 +404,6 @@ class WatchInteractionTest {
                 importing = ImportProgress(),
                 hapticsEnabled = false,
                 crown = crown,
-                focusCrown = focusCrown,
                 vibration = vibration,
                 pad = PaddingValues(0.dp),
                 import = {},
@@ -616,13 +602,11 @@ class WatchInteractionTest {
         val app = activity.get().application
         val vm = com.watchreader.app.ReaderViewModel(app)
         val crown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
-        val focusCrown = MutableSharedFlow<Float>(extraBufferCapacity = 4)
         val vibration = GearVibration(24, {}, {})
         setContent {
             TransferScreen(
                 model = vm,
                 crown = crown,
-                focusCrown = focusCrown,
                 hapticsEnabled = false,
                 vibration = vibration,
                 pad = PaddingValues(0.dp),

@@ -1,10 +1,7 @@
 package com.watchreader.app
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,7 +26,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,15 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -71,19 +59,14 @@ import com.watchreader.core.ImportProgress
 import com.watchreader.core.ReadingLedger
 import com.watchreader.core.ShelfFilter
 import com.watchreader.core.SortMode
-import com.watchreader.device.CrownEventCollector
-import com.watchreader.device.CrownFocusStepper
 import com.watchreader.device.GearVibration
 import com.watchreader.ui.CrownScalingList
-import com.watchreader.ui.WatchMotion
 import com.watchreader.ui.rememberRoundMetrics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
-
-private val EMPTY_FOCUS_LABELS = listOf("导入", "搜索", "传书", "设置", "备份", "恢复")
 
 private val SHELF_FILTER_OPTIONS = listOf(
     ShelfFilter.ALL to "全部",
@@ -124,7 +107,6 @@ internal fun Shelf(
     importing: ImportProgress,
     hapticsEnabled: Boolean,
     crown: MutableSharedFlow<Float>,
-    focusCrown: MutableSharedFlow<Float>,
     vibration: GearVibration,
     pad: PaddingValues,
     import: () -> Unit,
@@ -142,10 +124,7 @@ internal fun Shelf(
     onTogglePin: (Book) -> Unit = {},
     onToggleFinished: (Book) -> Unit = {}
 ) {
-    var emptyShelfFocus by rememberSaveable { mutableIntStateOf(0) }
     var activeFilter by rememberSaveable(filter) { mutableStateOf(filter) }
-    val focusStepper = remember(books.isEmpty()) { CrownFocusStepper() }
-    val emptyFocusRequester = remember { FocusRequester() }
     val metrics = rememberRoundMetrics()
     val horizontalPad = metrics.listHorizontalDp.dp
     val currentDay = rememberCurrentDay()
@@ -154,34 +133,9 @@ internal fun Shelf(
         BookSorting.sort(books, sortMode, activeFilter)
     }
 
-    val triggerFocusedEmptyAction: () -> Unit = {
-        when (emptyShelfFocus) {
-            0 -> import()
-            1 -> search()
-            2 -> transfer()
-            3 -> settings()
-            4 -> backup()
-            5 -> restore()
-        }
-    }
-
     LaunchedEffect(books.isEmpty()) {
         if (books.isEmpty()) {
-            emptyShelfFocus = 0
             state.scrollToItem(1)
-            runCatching { emptyFocusRequester.requestFocus() }
-        }
-    }
-
-    LaunchedEffect(focusCrown, books.isEmpty(), hapticsEnabled, vibration, state) {
-        if (books.isNotEmpty()) return@LaunchedEffect
-        CrownEventCollector.collect(focusCrown) { delta ->
-            val next = focusStepper.consume(delta, emptyShelfFocus, EMPTY_FOCUS_LABELS.size)
-            if (next != emptyShelfFocus) {
-                emptyShelfFocus = next
-                if (hapticsEnabled) vibration.onFocusStep()
-                state.scrollToItem(when (next) { 0, 1 -> 1; 2, 3 -> 2; else -> 4 })
-            }
         }
     }
 
@@ -189,21 +143,7 @@ internal fun Shelf(
         crown = crown,
         hapticsEnabled = hapticsEnabled,
         vibration = vibration,
-        modifier = Modifier
-            .fillMaxSize()
-            .focusRequester(emptyFocusRequester)
-            .focusable()
-            .onPreviewKeyEvent { event ->
-                if (!books.isEmpty()) return@onPreviewKeyEvent false
-                val isConfirmKey = event.key == Key.DirectionCenter ||
-                    event.key == Key.Enter ||
-                    event.key == Key.NumPadEnter
-                if (!isConfirmKey) return@onPreviewKeyEvent false
-                if (event.type == KeyEventType.KeyUp) {
-                    triggerFocusedEmptyAction()
-                }
-                true
-            },
+        modifier = Modifier.fillMaxSize(),
         showEdgeFade = true,
         contentPadding = PaddingValues(
             start = horizontalPad,
@@ -215,7 +155,7 @@ internal fun Shelf(
             },
             bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
         ),
-        rotaryEnabled = books.isNotEmpty(),
+        rotaryEnabled = true,
         verticalArrangement = Arrangement.spacedBy(if (books.isEmpty()) 6.dp else 4.dp),
         autoCentering = if (books.isEmpty()) AutoCenteringParams(itemIndex = 0) else null,
         state = state
@@ -232,47 +172,30 @@ internal fun Shelf(
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        if (books.isEmpty()) "今日阅读 $todayMinutes 分" else "今日 $todayMinutes 分 · ${books.size} 本",
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                        style = WearMaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                    if (books.isEmpty()) {
-                        Text(
-                            "表冠·${EMPTY_FOCUS_LABELS[emptyShelfFocus]}",
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
-                            style = WearMaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1
-                        )
-                    }
-                }
+                Text(
+                    if (books.isEmpty()) "今日阅读 $todayMinutes 分" else "今日 $todayMinutes 分 · ${books.size} 本",
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    style = WearMaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
         }
 
         if (books.isEmpty()) {
             item(key = "actions-primary") {
                 ShelfActionPairRow(
-                    leftLabel = "导入", leftIcon = Icons.Default.Add, leftFocused = emptyShelfFocus == 0, onLeftClick = import,
-                    rightLabel = "搜索", rightIcon = Icons.Default.Search, rightFocused = emptyShelfFocus == 1, onRightClick = search
+                    leftLabel = "导入", leftIcon = Icons.Default.Add, onLeftClick = import,
+                    rightLabel = "搜索", rightIcon = Icons.Default.Search, onRightClick = search
                 )
             }
             item(key = "actions-secondary-empty") {
                 ShelfActionPairRow(
-                    leftLabel = "传书", leftIcon = null, leftFocused = emptyShelfFocus == 2, onLeftClick = transfer,
-                    rightLabel = "设置", rightIcon = Icons.Default.Settings, rightFocused = emptyShelfFocus == 3, onRightClick = settings
+                    leftLabel = "传书", leftIcon = null, onLeftClick = transfer,
+                    rightLabel = "设置", rightIcon = Icons.Default.Settings, onRightClick = settings
                 )
             }
             item(key = "empty-hint") {
@@ -280,8 +203,8 @@ internal fun Shelf(
             }
             item(key = "actions-backup-empty") {
                 ShelfActionPairRow(
-                    leftLabel = "备份", leftIcon = null, leftFocused = emptyShelfFocus == 4, onLeftClick = backup,
-                    rightLabel = "恢复", rightIcon = null, rightFocused = emptyShelfFocus == 5, onRightClick = restore
+                    leftLabel = "备份", leftIcon = null, onLeftClick = backup,
+                    rightLabel = "恢复", rightIcon = null, onRightClick = restore
                 )
             }
         } else {
@@ -372,16 +295,14 @@ internal fun Shelf(
 private fun ShelfActionPairRow(
     leftLabel: String,
     leftIcon: ImageVector?,
-    leftFocused: Boolean,
     onLeftClick: () -> Unit,
     rightLabel: String,
     rightIcon: ImageVector?,
-    rightFocused: Boolean,
     onRightClick: () -> Unit
 ) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ShelfActionPill(leftLabel, leftIcon, leftFocused, true, onLeftClick, Modifier.weight(1f))
-        ShelfActionPill(rightLabel, rightIcon, rightFocused, true, onRightClick, Modifier.weight(1f))
+        ShelfActionPill(leftLabel, leftIcon, onLeftClick, Modifier.weight(1f))
+        ShelfActionPill(rightLabel, rightIcon, onRightClick, Modifier.weight(1f))
     }
 }
 
@@ -488,47 +409,20 @@ private fun ShelfFilterBar(
 private fun ShelfActionPill(
     label: String,
     icon: ImageVector?,
-    focused: Boolean,
-    selectionTrackable: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.03f else 1f,
-        animationSpec = tween(WatchMotion.DUR_CONTENT_CHANGE),
-        label = "pill-focus-scale"
-    )
-    val colors = if (focused) {
-        ButtonDefaults.filledTonalButtonColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-        )
-    } else {
-        ButtonDefaults.filledTonalButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface
-        )
-    }
-    val border = if (focused) {
-        BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-    } else {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    }
-    val pillModifier = (if (selectionTrackable) {
-        modifier.heightIn(min = 48.dp).semantics { selected = focused }
-    } else {
-        modifier.heightIn(min = 48.dp)
-    }).graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-    }
-
     FilledTonalButton(
         onClick = onClick,
-        modifier = pillModifier,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .semantics { role = Role.Button },
         shape = CircleShape,
-        colors = colors,
-        border = border,
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
     ) {
         Row(

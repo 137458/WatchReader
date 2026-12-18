@@ -15,7 +15,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.watchreader.core.Book
 import com.watchreader.core.DisplayMode
@@ -114,20 +113,24 @@ class ReaderToolsSeekAutoScrollTest {
         compose.mainClock.advanceTimeBy(350)
         compose.waitForIdle()
 
-        compose.onNodeWithText("下一章").performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithText("取消").performScrollTo().assertIsDisplayed().performClick()
+        scrollCrownListUntilDisplayed(crown, "下一章")
+        compose.onNodeWithText("下一章").assertIsDisplayed().performClick()
+        scrollCrownListUntilDisplayed(crown, "取消")
+        compose.onNodeWithText("取消").assertIsDisplayed().performClick()
         compose.mainClock.advanceTimeBy(350)
         compose.waitForIdle()
         assertEquals(0, currentPos)
 
-        // 再次打开寻道，步进到下一章并确认跳转
+        // 再次打开寻道，通过表冠滚动并步进到下一章后确认跳转
         compose.onNodeWithText("工具").assertIsDisplayed().performClick()
         scrollToolsUntilDisplayed(crown, "快速寻道")
         compose.onNodeWithText("快速寻道").performClick()
         compose.mainClock.advanceTimeBy(350)
         compose.waitForIdle()
-        compose.onNodeWithText("下一章").performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithText("跳转").performScrollTo().assertIsDisplayed().performClick()
+        scrollCrownListUntilDisplayed(crown, "下一章")
+        compose.onNodeWithText("下一章").assertIsDisplayed().performClick()
+        scrollCrownListUntilDisplayed(crown, "跳转")
+        compose.onNodeWithText("跳转").assertIsDisplayed().performClick()
         compose.mainClock.advanceTimeBy(350)
         compose.waitForIdle()
 
@@ -236,6 +239,17 @@ class ReaderToolsSeekAutoScrollTest {
             compose.runOnIdle { crown.tryEmit(300f) }
             compose.waitForIdle()
         }
+    }
+
+    private fun scrollCrownListUntilDisplayed(crown: MutableSharedFlow<Float>, text: String) {
+        compose.waitForIdle()
+        compose.waitUntil { crown.subscriptionCount.value == 1 }
+        repeat(24) {
+            if (isNodeDisplayed(text)) return
+            compose.runOnIdle { crown.tryEmit(240f) }
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText(text).assertIsDisplayed()
     }
 
     class IsolatedApplication : Application() {

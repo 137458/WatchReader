@@ -63,7 +63,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 fun ReaderApp(
     model: ReaderViewModel,
     crown: MutableSharedFlow<Float>,
-    focusCrown: MutableSharedFlow<Float>,
     gearThreshold: Int,
     onImport: () -> Unit,
     onBackup: () -> Unit,
@@ -90,7 +89,6 @@ fun ReaderApp(
     val overlayVisible = progress.active || message != null || pendingDelete != null || restore != null
     val suspendedCrown = remember { MutableSharedFlow<Float>() }
     val pageCrown = if (overlayVisible) suspendedCrown else crown
-    val pageFocusCrown = if (overlayVisible) suspendedCrown else focusCrown
     val contentPage = page in setOf(ReaderPage.READER, ReaderPage.CHAPTERS, ReaderPage.BOOKMARKS, ReaderPage.RSVP)
     val transferOps = remember(model) { model.createTransferLibraryOps() }
     val requestOpenBook: (Book, Int?) -> Unit = { book, offset ->
@@ -195,7 +193,6 @@ fun ReaderApp(
                             importing = progress,
                             hapticsEnabled = state.preferences.haptics,
                             crown = pageCrown,
-                            focusCrown = pageFocusCrown,
                             vibration = vibration,
                             pad = pad,
                             import = onImport,
@@ -299,7 +296,6 @@ fun ReaderApp(
                         ReaderPage.TRANSFER -> TransferScreen(
                             model = model,
                             crown = pageCrown,
-                            focusCrown = pageFocusCrown,
                             hapticsEnabled = state.preferences.haptics,
                             vibration = vibration,
                             pad = pad,

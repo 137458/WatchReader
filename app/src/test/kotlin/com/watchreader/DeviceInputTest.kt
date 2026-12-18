@@ -27,11 +27,6 @@ class DeviceInputTest {
         assertEquals(-1, CrownInput.pixels(-1f, 1f))
     }
 
-    @Test fun focusInputUsesTheFullSystemFactorWithoutScrollDamping() {
-        assertEquals(6f, CrownInput.focusPixels(3f, 2f), 0f)
-        assertEquals(-3f, CrownInput.focusPixels(-1.5f, 2f), 0f)
-    }
-
     @Test fun scrollUsesNormalizedPixelsAndClampsBothEdges() {
         assertEquals(105, CrownInput.scrollTarget(100, 1000, 5))
         assertEquals(0, CrownInput.scrollTarget(2, 100, -5))
