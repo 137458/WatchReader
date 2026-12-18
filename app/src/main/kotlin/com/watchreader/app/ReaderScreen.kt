@@ -1,5 +1,10 @@
 package com.watchreader.app
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -11,7 +16,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,7 +36,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -41,6 +48,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,12 +59,16 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -65,41 +77,87 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.wear.compose.foundation.lazy.AutoCenteringParams
-import androidx.wear.compose.material3.Button as WearButton
 import androidx.wear.compose.material3.ButtonDefaults as WearButtonDefaults
 import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
-import androidx.wear.compose.material3.LinearProgressIndicator as WearLinearProgressIndicator
 import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
-import androidx.wear.compose.material3.OutlinedButton as WearOutlinedButton
 import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
-import com.watchreader.core.DisplayMode
-import com.watchreader.core.FontMode
 import com.watchreader.core.Preferences
 import com.watchreader.core.TapMode
+import com.watchreader.core.TextAlignMode
 import com.watchreader.device.CrownEventCollector
 import com.watchreader.device.CrownInput
 import com.watchreader.device.GearVibration
 import com.watchreader.device.RoundLayout
+import com.watchreader.reading.AutoScrollEngine
 import com.watchreader.reading.ReaderTextProjection
 import com.watchreader.reading.ReaderWindow
 import com.watchreader.reading.ReadingSessionTracker
-import com.watchreader.ui.CrownScalingList
 import com.watchreader.ui.WatchMotion
 import com.watchreader.ui.rememberRoundMetrics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
+
+private data class WatchStatusSnapshot(val timeText: String = "", val batteryPercent: Int? = null)
+
+@Composable
+private fun rememberWatchStatusSnapshot(): WatchStatusSnapshot {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val formatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
+
+    fun readSnapshot(): WatchStatusSnapshot {
+        val time = runCatching { LocalTime.now().format(formatter) }.getOrDefault("")
+        val battery = runCatching {
+            val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            if (level >= 0 && scale > 0) ((level * 100f) / scale).roundToInt().coerceIn(0, 100) else null
+        }.getOrNull()
+        return WatchStatusSnapshot(time, battery)
+    }
+
+    var snapshot by remember { mutableStateOf(readSnapshot()) }
+
+    DisposableEffect(context, lifecycleOwner) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                snapshot = readSnapshot()
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+        }
+        val registered = runCatching { context.registerReceiver(receiver, filter) }.isSuccess
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                snapshot = readSnapshot()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (registered) runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+    return snapshot
+}
 
 @Composable
 internal fun Reader(
@@ -115,7 +173,8 @@ internal fun Reader(
     setShowTools: (Boolean) -> Unit,
     chapters: () -> Unit,
     bookmarks: () -> Unit,
-    rsvp: () -> Unit
+    rsvp: () -> Unit,
+    onSearchInBook: () -> Unit = {}
 ) {
     val scroll = rememberScrollState()
     val documentLength = open.document.index.length
@@ -124,12 +183,25 @@ internal fun Reader(
     var offset by rememberSaveable(open.book.id) { mutableIntStateOf(initialOffset) }
     var pendingScrollOffset by remember(open.book.id) { mutableStateOf<Int?>(initialOffset) }
     var immersive by rememberSaveable { mutableStateOf(false) }
+    var autoScrollActive by remember(open.book.id) { mutableStateOf(false) }
+    var showSeek by remember(open.book.id) { mutableStateOf(false) }
     var bookmarkPulseCount by remember { mutableIntStateOf(0) }
     var showBookmarkToast by remember { mutableStateOf(false) }
+    var lastActivityMs by remember { mutableLongStateOf(0L) }
+    var showImmersiveHint by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
-    val projection = remember(windowStart, prefs.cleanTypography, open.document) {
-        ReaderTextProjection.create(open.document.read(windowStart, ReaderWindow.CAPACITY), prefs.cleanTypography)
+
+    val projection = remember(windowStart, prefs.cleanTypography, prefs.enhancedClean, open.document) {
+        ReaderTextProjection.create(
+            source = open.document.read(windowStart, ReaderWindow.CAPACITY),
+            cleanTypography = prefs.cleanTypography,
+            enhancedClean = prefs.enhancedClean
+        )
     }
+    LaunchedEffect(prefs.cleanTypography, prefs.enhancedClean) {
+        pendingScrollOffset = offset
+    }
+
     val windowCoversEnd = remember(windowStart, projection, documentLength) {
         ReaderWindow.coversDocumentEnd(
             windowStart = windowStart,
@@ -140,10 +212,23 @@ internal fun Reader(
     var textLayout by remember(projection) { mutableStateOf<TextLayoutResult?>(null) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
     val sessionTracker = remember(open.book.id) { ReadingSessionTracker() }
+    val densityScale = LocalDensity.current.density
+    val autoScrollEngine = remember(open.book.id, densityScale) {
+        AutoScrollEngine(prefs.autoScrollSpeed, densityScale)
+    }
+
     val latestOffset by rememberUpdatedState(offset)
     val latestPositionChange by rememberUpdatedState(onPositionChange)
     val latestBookId by rememberUpdatedState(open.book.id)
+    val latestAutoScrollActive by rememberUpdatedState(autoScrollActive)
+
+    LaunchedEffect(prefs.autoScrollSpeed) {
+        autoScrollEngine.updateSpeed(prefs.autoScrollSpeed)
+    }
 
     LaunchedEffect(bookmarkPulseCount) {
         if (bookmarkPulseCount > 0) {
@@ -158,6 +243,8 @@ internal fun Reader(
             sessionTracker.onResume(System.currentTimeMillis())
         }
         val flushProgressAndTime = {
+            autoScrollActive = false
+            autoScrollEngine.onLifecyclePause()
             val savedOffset = latestOffset.coerceIn(0, documentLength)
             latestPositionChange(savedOffset)
             model.savePosition(latestBookId, savedOffset)
@@ -166,8 +253,14 @@ internal fun Reader(
         }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> sessionTracker.onResume(System.currentTimeMillis())
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> flushProgressAndTime()
+                Lifecycle.Event.ON_RESUME -> {
+                    isResumed = true
+                    sessionTracker.onResume(System.currentTimeMillis())
+                }
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    isResumed = false
+                    flushProgressAndTime()
+                }
                 else -> Unit
             }
         }
@@ -181,16 +274,57 @@ internal fun Reader(
     val family = remember(prefs.font) { resolveReaderFontFamily(prefs.font) }
     val jumpTo: (Int) -> Unit = { target ->
         val safe = target.coerceIn(0, documentLength)
+        autoScrollActive = false
+        autoScrollEngine.stop()
         offset = safe
         pendingScrollOffset = safe
         windowStart = ReaderWindow.startFor(safe, documentLength)
         onPositionChange(safe)
+        showSeek = false
         setShowTools(false)
     }
 
-    LaunchedEffect(open.book.id, crown, prefs.haptics, showTools) {
-        if (showTools) return@LaunchedEffect
+    // 捕获手动拖拽手势以防自动滚屏撕裂并标记活跃避让
+    LaunchedEffect(scroll.interactionSource) {
+        scroll.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                lastActivityMs = System.currentTimeMillis()
+                if (latestAutoScrollActive) {
+                    autoScrollActive = false
+                    autoScrollEngine.onUserInteraction()
+                }
+            }
+        }
+    }
+
+    // 沉浸微光提示在滚动或操作结束后 1200ms 柔和重现
+    LaunchedEffect(immersive, autoScrollActive, lastActivityMs, scroll.isScrollInProgress) {
+        if (!immersive) {
+            showImmersiveHint = false
+            return@LaunchedEffect
+        }
+        if (autoScrollActive || scroll.isScrollInProgress) {
+            showImmersiveHint = false
+            return@LaunchedEffect
+        }
+        val remaining = 1200L - (System.currentTimeMillis() - lastActivityMs)
+        if (remaining > 0L) {
+            showImmersiveHint = false
+            delay(remaining)
+        }
+        if (!autoScrollActive && !scroll.isScrollInProgress) {
+            showImmersiveHint = true
+        }
+    }
+
+    LaunchedEffect(open.book.id, crown, prefs.haptics, showTools, showSeek) {
+        if (showTools || showSeek) return@LaunchedEffect
         CrownEventCollector.collect(crown) { pixels ->
+            lastActivityMs = System.currentTimeMillis()
+            if (latestAutoScrollActive) {
+                autoScrollActive = false
+                autoScrollEngine.onUserInteraction()
+            }
             val before = scroll.value
             scroll.scrollTo(CrownInput.scrollTarget(before, scroll.maxValue, pixels.toInt()))
             val actual = scroll.value - before
@@ -198,8 +332,47 @@ internal fun Reader(
         }
     }
 
-    LaunchedEffect(windowStart, projection, textLayout, pendingScrollOffset, showTools) {
-        if (showTools) return@LaunchedEffect
+    // 自动滚屏帧循环：切出、锁屏或打开浮层即自动停止
+    LaunchedEffect(autoScrollActive, showTools, showSeek, isResumed, open.book.id, prefs.autoScrollSpeed, windowStart, projection, textLayout) {
+        if (!autoScrollActive || showTools || showSeek || !isResumed) {
+            autoScrollEngine.stop()
+            return@LaunchedEffect
+        }
+        if (textLayout == null) {
+            return@LaunchedEffect
+        }
+        autoScrollEngine.start()
+        var lastFrameNs = 0L
+        var settledFrames = 0
+        while (isActive && autoScrollActive) {
+            withFrameNanos { frameNs ->
+                if (lastFrameNs != 0L) {
+                    val deltaMs = ((frameNs - lastFrameNs) / 1_000_000L).coerceAtLeast(0L)
+                    val maxScroll = scroll.maxValue
+                    if (maxScroll < Int.MAX_VALUE && (maxScroll > 0 || settledFrames >= 2)) {
+                        val step = autoScrollEngine.step(
+                            deltaMillis = deltaMs,
+                            scrollY = scroll.value,
+                            maxScroll = maxScroll,
+                            windowCoversEnd = windowCoversEnd,
+                            speedOverride = prefs.autoScrollSpeed
+                        )
+                        if (step.deltaPx > 0) {
+                            scroll.dispatchRawDelta(step.deltaPx.toFloat())
+                        }
+                        if (step.reachedEnd || !step.isRunning) {
+                            autoScrollActive = false
+                        }
+                    }
+                    settledFrames++
+                }
+                lastFrameNs = frameNs
+            }
+        }
+    }
+
+    LaunchedEffect(windowStart, projection, textLayout, pendingScrollOffset, showTools, showSeek) {
+        if (showTools || showSeek) return@LaunchedEffect
         val target = pendingScrollOffset ?: return@LaunchedEffect
         val layout = textLayout ?: return@LaunchedEffect
         val rendered = projection.renderedOffset(target - windowStart)
@@ -209,8 +382,8 @@ internal fun Reader(
         pendingScrollOffset = null
     }
 
-    LaunchedEffect(open.book.id, windowStart, projection, pendingScrollOffset, showTools) {
-        if (showTools || pendingScrollOffset != null) return@LaunchedEffect
+    LaunchedEffect(open.book.id, windowStart, projection, pendingScrollOffset, showTools, showSeek) {
+        if (showTools || showSeek || pendingScrollOffset != null) return@LaunchedEffect
         snapshotFlow { scroll.value to textLayout }.collectLatest { (scrollY, layout) ->
             layout ?: return@collectLatest
             val line = layout.getLineForVerticalPosition(scrollY.toFloat())
@@ -226,17 +399,31 @@ internal fun Reader(
             )
             offset = nextOffset
             onPositionChange(nextOffset)
-            val nextStart = ReaderWindow.startFor(nextOffset, documentLength)
             val previousWindow = scrollY == 0 && windowStart > 0
             val nextWindow = scroll.maxValue > 0 && scrollY >= scroll.maxValue && !windowCoversEnd
-            if ((previousWindow || nextWindow) && nextStart != windowStart) {
-                model.savePosition(open.book.id, nextOffset)
-                pendingScrollOffset = nextOffset
-                windowStart = nextStart
-            } else {
-                delay(250)
-                model.savePosition(open.book.id, nextOffset)
+            val shiftDecision = ReaderWindow.planWindowShift(
+                windowStart = windowStart,
+                projectionSourceEndOffset = projection.sourceOffset(projection.text.length),
+                currentOffset = nextOffset,
+                documentLength = documentLength
+            )
+            val shouldEdgeShift = previousWindow || nextWindow ||
+                (!scroll.isScrollInProgress && shiftDecision.shouldShift)
+            if (shouldEdgeShift) {
+                val targetStart = if (shiftDecision.shouldShift) {
+                    shiftDecision.nextWindowStart
+                } else {
+                    ReaderWindow.adjacentWindowStart(nextOffset, windowStart, documentLength)
+                }
+                if (targetStart != windowStart) {
+                    model.savePosition(open.book.id, nextOffset)
+                    pendingScrollOffset = nextOffset
+                    windowStart = targetStart
+                    return@collectLatest
+                }
             }
+            delay(250)
+            model.savePosition(open.book.id, nextOffset)
         }
     }
 
@@ -244,19 +431,37 @@ internal fun Reader(
     val percent = if (documentLength == 0) 0 else
         (offset.toFloat() / documentLength * 100).roundToInt().coerceIn(0, 100)
     val roundMetrics = rememberRoundMetrics()
+    val watchStatus = rememberWatchStatusSnapshot()
+
+    val displayModeKey = when {
+        showSeek -> "seek"
+        showTools -> "tools"
+        else -> "reader"
+    }
 
     AnimatedContent(
-        targetState = showTools,
+        targetState = displayModeKey,
         transitionSpec = {
             (fadeIn(tween(WatchMotion.DUR_FADE_IN)) +
                 scaleIn(tween(WatchMotion.DUR_CONTENT_CHANGE), initialScale = 0.96f)) togetherWith
                 (fadeOut(tween(WatchMotion.DUR_FADE_OUT)) +
                     scaleOut(tween(WatchMotion.DUR_CONTENT_EXIT), targetScale = 0.96f))
         },
-        label = "reader-tools-switch"
-    ) { toolsVisible ->
-        if (toolsVisible) {
-            ReaderToolsOverlay(
+        label = "reader-mode-switch"
+    ) { mode ->
+        when (mode) {
+            "seek" -> ReaderSeekOverlay(
+                open = open,
+                currentOffset = offset,
+                hapticsEnabled = prefs.haptics,
+                crown = crown,
+                vibration = vibration,
+                pad = pad,
+                listHorizontal = roundMetrics.listHorizontalDp.dp,
+                onConfirmSeek = jumpTo,
+                onCancel = { showSeek = false }
+            )
+            "tools" -> ReaderToolsOverlay(
                 open = open,
                 prefs = prefs,
                 crown = crown,
@@ -267,55 +472,84 @@ internal fun Reader(
                 chapterTitle = currentChapter.title.ifBlank { open.book.title },
                 percent = percent,
                 immersive = immersive,
+                autoScrollActive = autoScrollActive,
+                onToggleAutoScroll = {
+                    autoScrollActive = !autoScrollActive
+                    setShowTools(false)
+                },
+                onOpenSeek = {
+                    setShowTools(false)
+                    showSeek = true
+                },
                 onToggleImmersive = { immersive = !immersive },
                 onResume = { setShowTools(false) },
                 onJumpStart = { jumpTo(0) },
                 onJumpEnd = { jumpTo(documentLength) },
                 chapters = chapters,
                 bookmarks = bookmarks,
-                rsvp = rsvp
+                rsvp = rsvp,
+                searchInBook = {
+                    setShowTools(false)
+                    onSearchInBook()
+                }
             )
-        } else {
-            val configuration = LocalConfiguration.current
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val widthDp = maxWidth.value
-                val heightDp = maxHeight.value
-                val round = configuration.isScreenRound
-                val bodyHorizontal = RoundLayout.readingHorizontalDp(widthDp, heightDp, round).dp
-                val topBarHorizontal = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 22f, round).dp
-                val bottomBarHorizontal = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 30f, round).dp
+            else -> {
+                val configuration = LocalConfiguration.current
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val widthDp = maxWidth.value
+                    val heightDp = maxHeight.value
+                    val round = configuration.isScreenRound
+                    val bodyHorizontal = RoundLayout.readingHorizontalDp(widthDp, heightDp, round).dp
+                    val topBarHorizontal = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 22f, round).dp
+                    val bottomBarHorizontal = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 30f, round).dp
 
-                Column(Modifier.fillMaxSize()) {
-                    ReaderTopStatusBar(
-                        chapterTitle = currentChapter.title.ifBlank { open.book.title },
-                        percent = percent,
-                        horizontalPadding = topBarHorizontal
-                    )
-
-                    ReaderTextViewport(
-                        text = projection.text,
-                        prefs = prefs,
-                        family = family,
-                        scroll = scroll,
-                        immersive = immersive,
-                        bodyHorizontal = bodyHorizontal,
-                        showBookmarkToast = showBookmarkToast,
-                        scope = scope,
-                        onTextLayout = { textLayout = it },
-                        onOpenTools = { setShowTools(true) },
-                        modifier = Modifier.weight(1f).fillMaxWidth()
-                    )
-
-                    if (!immersive) {
-                        ReaderBottomActionBar(
-                            horizontalPadding = bottomBarHorizontal,
-                            onAddBookmark = {
-                                model.addBookmark(open.book.id, offset)
-                                if (prefs.haptics) vibration.onFocusStep()
-                                bookmarkPulseCount++
+                    Column(Modifier.fillMaxSize()) {
+                        ReaderTopStatusBar(
+                            chapterTitle = currentChapter.title.ifBlank { open.book.title },
+                            percent = percent,
+                            watchStatus = watchStatus,
+                            autoScrollActive = autoScrollActive,
+                            onPauseAutoScroll = {
+                                autoScrollActive = false
+                                autoScrollEngine.stop()
                             },
-                            onOpenTools = { setShowTools(true) }
+                            horizontalPadding = topBarHorizontal
                         )
+
+                        ReaderTextViewport(
+                            text = projection.text,
+                            prefs = prefs,
+                            family = family,
+                            scroll = scroll,
+                            immersive = immersive,
+                            autoScrollActive = autoScrollActive,
+                            onPauseAutoScroll = {
+                                autoScrollActive = false
+                                autoScrollEngine.onUserInteraction()
+                            },
+                            showImmersiveHint = showImmersiveHint,
+                            immersiveHintText = "${currentChapter.title.ifBlank { open.book.title }} · $percent%",
+                            bodyHorizontal = bodyHorizontal,
+                            showBookmarkToast = showBookmarkToast,
+                            scope = scope,
+                            onUserTurnPage = { lastActivityMs = System.currentTimeMillis() },
+                            onTextLayout = { textLayout = it },
+                            onOpenTools = { setShowTools(true) },
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        )
+
+                        if (!immersive) {
+                            ReaderBottomActionBar(
+                                horizontalPadding = bottomBarHorizontal,
+                                onAddBookmark = {
+                                    val snippet = open.document.snippetAt(offset)
+                                    model.addBookmark(open.book.id, offset, label = snippet)
+                                    if (prefs.haptics) vibration.onFocusStep()
+                                    bookmarkPulseCount++
+                                },
+                                onOpenTools = { setShowTools(true) }
+                            )
+                        }
                     }
                 }
             }
@@ -323,17 +557,13 @@ internal fun Reader(
     }
 }
 
-private fun resolveReaderFontFamily(font: FontMode): FontFamily = when (font) {
-    // Compose GenericFontFamily("serif") 在无内置 CJK 宋体 ROM 上会自动回退系统衬线/默认字体
-    FontMode.SERIF -> FontFamily.Serif
-    FontMode.MONO -> FontFamily.Monospace
-    FontMode.SANS -> FontFamily.SansSerif
-}
-
 @Composable
 private fun ReaderTopStatusBar(
     chapterTitle: String,
     percent: Int,
+    watchStatus: WatchStatusSnapshot,
+    autoScrollActive: Boolean,
+    onPauseAutoScroll: () -> Unit,
     horizontalPadding: Dp
 ) {
     Column(
@@ -351,6 +581,34 @@ private fun ReaderTopStatusBar(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = WearMaterialTheme.typography.labelSmall
             )
+            if (autoScrollActive) {
+                Text(
+                    "滚屏·点停",
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .clickable(role = Role.Button, onClick = onPauseAutoScroll)
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = WearMaterialTheme.typography.labelSmall,
+                    maxLines = 1
+                )
+            } else {
+                val metaText = buildList {
+                    if (watchStatus.timeText.isNotEmpty()) add(watchStatus.timeText)
+                    watchStatus.batteryPercent?.let { add("${it}%") }
+                }.joinToString("·")
+                if (metaText.isNotEmpty()) {
+                    Text(
+                        metaText,
+                        modifier = Modifier.padding(start = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = WearMaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
+                }
+            }
             Text(
                 "$percent%",
                 modifier = Modifier.padding(start = 6.dp),
@@ -383,14 +641,22 @@ private fun ReaderTextViewport(
     family: FontFamily,
     scroll: ScrollState,
     immersive: Boolean,
+    autoScrollActive: Boolean,
+    onPauseAutoScroll: () -> Unit,
+    showImmersiveHint: Boolean,
+    immersiveHintText: String,
     bodyHorizontal: Dp,
     showBookmarkToast: Boolean,
     scope: CoroutineScope,
+    onUserTurnPage: () -> Unit,
     onTextLayout: (TextLayoutResult) -> Unit,
     onOpenTools: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val bg = MaterialTheme.colorScheme.background
+    val align = if (prefs.textAlign == TextAlignMode.JUSTIFY) TextAlign.Justify else TextAlign.Start
+    val spacing = if (prefs.letterSpacingEm > 0f) prefs.letterSpacingEm.em else TextUnit.Unspecified
+
     Box(modifier) {
         Box(
             Modifier
@@ -401,10 +667,17 @@ private fun ReaderTextViewport(
                     top = 2.dp,
                     bottom = if (immersive) 18.dp else 2.dp
                 )
-                .pointerInput(prefs.tapMode, immersive) {
+                .pointerInput(prefs.tapMode, immersive, autoScrollActive) {
                     detectTapGestures(
-                        onLongPress = { onOpenTools() },
+                        onLongPress = {
+                            if (autoScrollActive) onPauseAutoScroll()
+                            onOpenTools()
+                        },
                         onTap = { point ->
+                            if (autoScrollActive) {
+                                onPauseAutoScroll()
+                                return@detectTapGestures
+                            }
                             if (immersive && point.y >= size.height * 0.78f) {
                                 onOpenTools()
                                 return@detectTapGestures
@@ -417,6 +690,7 @@ private fun ReaderTextViewport(
                                 size.height.toFloat()
                             )
                             if (direction != 0) {
+                                onUserTurnPage()
                                 scope.launch {
                                     val step = (scroll.viewportSize * 0.86f).roundToInt().coerceAtLeast(1)
                                     val target = CrownInput.scrollTarget(
@@ -432,7 +706,10 @@ private fun ReaderTextViewport(
                         }
                     )
                 }
-                .semantics { role = Role.Button }
+                .semantics {
+                    role = Role.Button
+                    contentDescription = if (autoScrollActive) "自动滚屏中，点按暂停" else "阅读正文"
+                }
                 .verticalScroll(scroll)
         ) {
             Text(
@@ -443,9 +720,10 @@ private fun ReaderTextViewport(
                 onTextLayout = onTextLayout,
                 fontSize = prefs.textSize.sp,
                 lineHeight = (prefs.textSize * prefs.lineSpacing).sp,
+                letterSpacing = spacing,
                 fontFamily = family,
                 fontWeight = FontWeight.Normal,
-                textAlign = TextAlign.Start,
+                textAlign = align,
                 softWrap = true,
                 color = MaterialTheme.colorScheme.onBackground
             )
@@ -468,6 +746,24 @@ private fun ReaderTextViewport(
             state = scroll,
             modifier = Modifier.align(Alignment.CenterEnd)
         )
+        AnimatedVisibility(
+            visible = showImmersiveHint,
+            enter = fadeIn(tween(WatchMotion.DUR_FADE_IN)),
+            exit = fadeOut(tween(WatchMotion.DUR_FADE_OUT)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = bodyHorizontal + 12.dp, vertical = 4.dp)
+        ) {
+            Text(
+                immersiveHintText,
+                modifier = Modifier.alpha(0.68f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = WearMaterialTheme.typography.labelSmall,
+                textAlign = TextAlign.Center
+            )
+        }
         AnimatedVisibility(
             visible = showBookmarkToast,
             enter = fadeIn(tween(WatchMotion.DUR_FADE_IN)) + scaleIn(tween(WatchMotion.DUR_FADE_IN), initialScale = 0.9f),
@@ -565,180 +861,6 @@ private fun ReaderBottomActionBar(
                 )
                 Spacer(Modifier.width(4.dp))
                 Text("工具", maxLines = 1, style = WearMaterialTheme.typography.labelLarge)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReaderToolsOverlay(
-    open: OpenBook,
-    prefs: Preferences,
-    crown: MutableSharedFlow<Float>,
-    vibration: GearVibration,
-    model: ReaderViewModel,
-    pad: PaddingValues,
-    listHorizontal: Dp,
-    chapterTitle: String,
-    percent: Int,
-    immersive: Boolean,
-    onToggleImmersive: () -> Unit,
-    onResume: () -> Unit,
-    onJumpStart: () -> Unit,
-    onJumpEnd: () -> Unit,
-    chapters: () -> Unit,
-    bookmarks: () -> Unit,
-    rsvp: () -> Unit
-) {
-    val displayLabel = when (prefs.display) {
-        DisplayMode.SYSTEM -> "主题·系统"
-        DisplayMode.DARK -> "主题·深色"
-        DisplayMode.LIGHT -> "主题·浅色"
-    }
-    val nextDisplay = when (prefs.display) {
-        DisplayMode.SYSTEM -> DisplayMode.DARK
-        DisplayMode.DARK -> DisplayMode.LIGHT
-        DisplayMode.LIGHT -> DisplayMode.SYSTEM
-    }
-    val tapLabel = when (prefs.tapMode) {
-        TapMode.LEFT_RIGHT -> "点按·左右"
-        TapMode.VERTICAL -> "点按·上下"
-        TapMode.OFF -> "点按·关闭"
-    }
-    val nextTap = when (prefs.tapMode) {
-        TapMode.LEFT_RIGHT -> TapMode.VERTICAL
-        TapMode.VERTICAL -> TapMode.OFF
-        TapMode.OFF -> TapMode.LEFT_RIGHT
-    }
-
-    CrownScalingList(
-        crown = crown,
-        hapticsEnabled = prefs.haptics,
-        vibration = vibration,
-        modifier = Modifier.fillMaxSize(),
-        showEdgeFade = true,
-        autoCentering = AutoCenteringParams(itemIndex = 1),
-        contentPadding = PaddingValues(
-            start = listHorizontal,
-            end = listHorizontal,
-            top = (pad.calculateTopPadding() - 16.dp).coerceAtLeast(18.dp),
-            bottom = (pad.calculateBottomPadding() - 16.dp).coerceAtLeast(20.dp)
-        )
-    ) {
-        item(key = "tools-title") {
-            Text(
-                "阅读工具",
-                Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.primary,
-                style = WearMaterialTheme.typography.titleMedium
-            )
-        }
-        item(key = "tools-chapter") {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    chapterTitle,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    style = WearMaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
-                )
-                WearLinearProgressIndicator(
-                    progress = { (percent / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    "$percent% · ${open.book.bookmarks.size} 个书签",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = WearMaterialTheme.typography.labelSmall
-                )
-            }
-        }
-        item(key = "tools-resume") {
-            WearButton(
-                onClick = onResume,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) { Text("继续阅读") }
-        }
-        item(key = "tools-nav-1") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WearFilledTonalButton(chapters, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("目录") }
-                WearFilledTonalButton(bookmarks, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("书签") }
-            }
-        }
-        item(key = "tools-nav-2") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WearFilledTonalButton(rsvp, Modifier.weight(1f).heightIn(min = 48.dp)) { Text("闪读") }
-                WearFilledTonalButton(
-                    onClick = { model.updatePreferences { it.copy(display = nextDisplay) } },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text(displayLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            }
-        }
-        item(key = "tools-toggles") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WearFilledTonalButton(
-                    onClick = onToggleImmersive,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    colors = if (immersive) {
-                        WearButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    } else {
-                        WearButtonDefaults.filledTonalButtonColors()
-                    }
-                ) { Text(if (immersive) "沉浸·开" else "沉浸阅读", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                WearFilledTonalButton(
-                    onClick = { model.updatePreferences { it.copy(tapMode = nextTap) } },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text(tapLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            }
-        }
-        item(key = "tools-fontsize") {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                WearFilledTonalButton(
-                    onClick = { model.updatePreferences { it.copy(textSize = it.textSize - 1) } },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    enabled = prefs.textSize > 12
-                ) { Text("A-") }
-                Text(
-                    "${prefs.textSize}sp",
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                    style = WearMaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                WearFilledTonalButton(
-                    onClick = { model.updatePreferences { it.copy(textSize = it.textSize + 1) } },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    enabled = prefs.textSize < 26
-                ) { Text("A+") }
-            }
-        }
-        item(key = "tools-jump") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WearOutlinedButton(
-                    onClick = onJumpStart,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("回到开头", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                WearOutlinedButton(
-                    onClick = onJumpEnd,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("跳到末尾", maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }

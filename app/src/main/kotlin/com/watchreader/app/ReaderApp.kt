@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -42,10 +41,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.material3.Button as WearButton
+import androidx.wear.compose.material3.ButtonDefaults as WearButtonDefaults
+import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
+import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
+import androidx.wear.compose.material3.Text
 import com.watchreader.core.Book
-import com.watchreader.core.DisplayMode
+import com.watchreader.core.ShelfFilter
 import com.watchreader.device.GearVibration
 import com.watchreader.device.LinearmotorHapticOutput
 import com.watchreader.ui.WatchMotion
@@ -54,11 +58,6 @@ import com.watchreader.ui.WatchScaffold
 import com.watchreader.ui.WatchTheme
 import com.watchreader.ui.swipeBack
 import kotlinx.coroutines.flow.MutableSharedFlow
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material3.Button as WearButton
-import androidx.wear.compose.material3.ButtonDefaults as WearButtonDefaults
-import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
-import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 
 @Composable
 fun ReaderApp(
@@ -77,12 +76,15 @@ fun ReaderApp(
     val opened by model.opened.collectAsState()
     val search by model.search.collectAsState()
     val searching by model.searching.collectAsState()
+    val searchProgress by model.searchProgress.collectAsState()
+    val searchBookId by model.searchBookId.collectAsState()
     val restore by model.restore.collectAsState()
     var page by rememberSaveable { mutableStateOf(ReaderPage.SHELF) }
     var query by rememberSaveable { mutableStateOf("") }
     var selectedBookId by rememberSaveable { mutableStateOf<String?>(null) }
     var requestedOffset by rememberSaveable { mutableIntStateOf(-1) }
     var readerTools by rememberSaveable { mutableStateOf(false) }
+    var shelfFilter by rememberSaveable { mutableStateOf(ShelfFilter.ALL) }
     var pendingDelete by remember { mutableStateOf<Book?>(null) }
     val shelfListState = rememberScalingLazyListState(initialCenterItemIndex = 1)
     val overlayVisible = progress.active || message != null || pendingDelete != null || restore != null
@@ -90,6 +92,7 @@ fun ReaderApp(
     val pageCrown = if (overlayVisible) suspendedCrown else crown
     val pageFocusCrown = if (overlayVisible) suspendedCrown else focusCrown
     val contentPage = page in setOf(ReaderPage.READER, ReaderPage.CHAPTERS, ReaderPage.BOOKMARKS, ReaderPage.RSVP)
+    val transferOps = remember(model) { model.createTransferLibraryOps() }
     val requestOpenBook: (Book, Int?) -> Unit = { book, offset ->
         selectedBookId = book.id
         requestedOffset = offset ?: -1
@@ -110,11 +113,20 @@ fun ReaderApp(
         }
     }
     BackHandler(backTarget != null && !overlayVisible, onBack = handleBack)
+
+    // 切出搜索页时立即取消后台扫描，避免空转耗电
+    LaunchedEffect(page) {
+        if (page != ReaderPage.SEARCH) {
+            model.cancelSearch()
+        }
+    }
+
     LaunchedEffect(page, selectedBookId, contentPage, stateLoaded, state.books, opened?.book?.id) {
         if (!contentPage || !stateLoaded) return@LaunchedEffect
         val resolvedId = ReaderResume.resolveBookId(selectedBookId, state.books)
         val book = state.books.firstOrNull { it.id == resolvedId }
         if (book == null) {
+            readerTools = false
             page = ReaderPage.SHELF
             selectedBookId = null
             model.closeBook()
@@ -122,7 +134,8 @@ fun ReaderApp(
             model.open(book)
         }
     }
-    WatchTheme(dark = state.preferences.display == DisplayMode.DARK || (state.preferences.display == DisplayMode.SYSTEM && androidx.compose.foundation.isSystemInDarkTheme())) {
+
+    WatchTheme(displayMode = state.preferences.display) {
         val appContext = LocalContext.current.applicationContext
         val hapticOutput = remember(appContext) { LinearmotorHapticOutput(appContext) }
         DisposableEffect(hapticOutput) {
@@ -186,7 +199,10 @@ fun ReaderApp(
                             vibration = vibration,
                             pad = pad,
                             import = onImport,
-                            search = { page = ReaderPage.SEARCH },
+                            search = {
+                                model.setSearchScope(null)
+                                page = ReaderPage.SEARCH
+                            },
                             settings = { page = ReaderPage.SETTINGS },
                             transfer = { page = ReaderPage.TRANSFER },
                             backup = onBackup,
@@ -194,7 +210,11 @@ fun ReaderApp(
                             open = { book -> requestOpenBook(book, null) },
                             delete = { pendingDelete = it },
                             sortMode = state.preferences.sort,
-                            state = shelfListState
+                            state = shelfListState,
+                            filter = shelfFilter,
+                            onFilterChange = { shelfFilter = it },
+                            onTogglePin = { model.togglePin(it.id) },
+                            onToggleFinished = { model.toggleFinished(it.id) }
                         )
                         ReaderPage.READER -> opened?.takeIf { it.book.id == selectedBookId }?.let { current ->
                             Reader(
@@ -210,12 +230,47 @@ fun ReaderApp(
                                 setShowTools = { readerTools = it },
                                 chapters = { readerTools = false; page = ReaderPage.CHAPTERS },
                                 bookmarks = { readerTools = false; page = ReaderPage.BOOKMARKS },
-                                rsvp = { readerTools = false; page = ReaderPage.RSVP }
+                                rsvp = { readerTools = false; page = ReaderPage.RSVP },
+                                onSearchInBook = {
+                                    readerTools = false
+                                    query = ""
+                                    model.setSearchScope(current.book.id)
+                                    page = ReaderPage.SEARCH
+                                }
                             )
                         } ?: Empty("正在打开…")
-                        ReaderPage.SEARCH -> Search(query, { query = it; model.search(it) }, search, state.books, state.preferences.haptics, pageCrown, vibration, requestOpenBook, pad, searching = searching)
+                        ReaderPage.SEARCH -> Search(
+                            query = query,
+                            setQuery = {
+                                query = it
+                                model.search(it, searchBookId)
+                            },
+                            hits = search,
+                            books = state.books,
+                            hapticsEnabled = state.preferences.haptics,
+                            crown = pageCrown,
+                            vibration = vibration,
+                            open = requestOpenBook,
+                            pad = pad,
+                            searching = searching,
+                            searchProgress = searchProgress,
+                            scopedBook = state.books.firstOrNull { it.id == searchBookId },
+                            onClearScope = {
+                                model.search(query, null)
+                            }
+                        )
                         ReaderPage.SETTINGS -> Settings(state.preferences, model, state.preferences.haptics, pageCrown, vibration, pad, onBackup, onRestore, days = state.days)
-                        ReaderPage.CHAPTERS -> opened?.let { current -> ChapterScreen(current.copy(book = state.books.firstOrNull { b -> b.id == current.book.id } ?: current.book), requestedOffset.takeIf { it >= 0 } ?: current.book.progress, { offset -> requestedOffset = offset; page = ReaderPage.READER }, pageCrown, state.preferences.haptics, vibration, pad) }
+                        ReaderPage.CHAPTERS -> opened?.let { current ->
+                            ChapterScreen(
+                                open = current.copy(book = state.books.firstOrNull { b -> b.id == current.book.id } ?: current.book),
+                                currentOffset = requestedOffset.takeIf { it >= 0 } ?: current.book.progress,
+                                select = { offset -> requestedOffset = offset; page = ReaderPage.READER },
+                                crown = pageCrown,
+                                hapticsEnabled = state.preferences.haptics,
+                                vibration = vibration,
+                                pad = pad
+                            )
+                        }
                         ReaderPage.BOOKMARKS -> opened?.let { current ->
                             BookmarkScreen(
                                 open = current.copy(book = state.books.firstOrNull { b -> b.id == current.book.id } ?: current.book),
@@ -248,7 +303,9 @@ fun ReaderApp(
                             hapticsEnabled = state.preferences.haptics,
                             vibration = vibration,
                             pad = pad,
-                            onBack = handleBack
+                            onBack = handleBack,
+                            libraryOps = transferOps,
+                            onStagedImport = { name, file -> model.importStagedFileBlocking(name, file) }
                         )
                     }
                 }

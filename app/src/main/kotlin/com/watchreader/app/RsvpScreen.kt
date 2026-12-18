@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -243,6 +244,7 @@ fun RsvpScreen(
         RsvpStage(
             currentToken = currentToken,
             playing = playing,
+            fontFamily = remember(prefs.font) { resolveReaderFontFamily(prefs.font) },
             horizontalDp = metrics.readingHorizontalDp,
             modifier = Modifier.weight(1f),
             onTogglePlay = {
@@ -343,6 +345,7 @@ private fun RsvpTopStatus(
 private fun RsvpStage(
     currentToken: Token?,
     playing: Boolean,
+    fontFamily: FontFamily,
     horizontalDp: Float,
     modifier: Modifier = Modifier,
     onTogglePlay: () -> Unit
@@ -400,6 +403,7 @@ private fun RsvpStage(
                     text = styled,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                     textAlign = TextAlign.Center,
+                    fontFamily = fontFamily,
                     fontSize = 26.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
