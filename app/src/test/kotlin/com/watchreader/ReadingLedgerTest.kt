@@ -79,4 +79,17 @@ class ReadingLedgerTest {
         assertEquals(0, summary.activeDays)
         assertEquals(0, summary.dailyMinutes.size)
     }
+
+    @Test fun recentSummaryTracksCustomDailyGoalCompletion() {
+        val days = listOf(DailyReading("2026-12-17", 1800))
+        val summary = ReadingLedger.recentSummary(days, "2026-12-17", windowDays = 7, dailyGoalMinutes = 30)
+        assertEquals(30, summary.dailyGoalMinutes)
+        assertEquals(1f, summary.todayGoalFraction)
+        org.junit.Assert.assertTrue(summary.goalReachedToday)
+
+        val higherGoal = ReadingLedger.recentSummary(days, "2026-12-17", windowDays = 7, dailyGoalMinutes = 60)
+        assertEquals(60, higherGoal.dailyGoalMinutes)
+        assertEquals(0.5f, higherGoal.todayGoalFraction)
+        org.junit.Assert.assertFalse(higherGoal.goalReachedToday)
+    }
 }

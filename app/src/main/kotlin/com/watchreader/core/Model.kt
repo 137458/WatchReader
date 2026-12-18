@@ -3,16 +3,19 @@ package com.watchreader.core
 import java.util.UUID
 import kotlin.math.roundToInt
 
-enum class DisplayMode { SYSTEM, LIGHT, DARK }
+enum class DisplayMode { SYSTEM, LIGHT, DARK, NIGHT_RED }
 enum class FontMode { SANS, SERIF, MONO }
 enum class TapMode { LEFT_RIGHT, VERTICAL, OFF }
 enum class SortMode { RECENT, TITLE, PROGRESS }
+enum class TextAlignMode { START, JUSTIFY }
+enum class ShelfFilter { ALL, UNFINISHED, FINISHED }
 
 data class Bookmark(
     val id: String = UUID.randomUUID().toString(),
     val offset: Int,
     val label: String = "",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val note: String = ""
 )
 
 data class Book(
@@ -28,8 +31,11 @@ data class Book(
     val addedAt: Long = System.currentTimeMillis(),
     val openedAt: Long = addedAt,
     val bookmarks: List<Bookmark> = emptyList(),
-    val sourceName: String = ""
+    val sourceName: String = "",
+    val pinned: Boolean = false,
+    val finished: Boolean = false
 ) {
+    val isFinished: Boolean get() = finished || (characters > 0 && progress >= characters)
     val fraction: Float get() = if (characters <= 0) 0f else (progress.toFloat() / characters).coerceIn(0f, 1f)
     val percent: Int
         get() = when {
@@ -50,12 +56,20 @@ data class Preferences(
     val tapMode: TapMode = TapMode.LEFT_RIGHT,
     val sort: SortMode = SortMode.RECENT,
     val readingSpeed: Int = 260,
-    val autoAdvance: Boolean = false
+    val autoAdvance: Boolean = false,
+    val textAlign: TextAlignMode = TextAlignMode.START,
+    val letterSpacingEm: Float = 0f,
+    val enhancedClean: Boolean = false,
+    val dailyGoalMinutes: Int = 15,
+    val autoScrollSpeed: Int = 36
 ) {
     fun bounded() = copy(
         textSize = textSize.coerceIn(12, 26),
         lineSpacing = lineSpacing.coerceIn(1f, 2f),
-        readingSpeed = readingSpeed.coerceIn(60, 900)
+        readingSpeed = readingSpeed.coerceIn(60, 900),
+        letterSpacingEm = letterSpacingEm.coerceIn(0f, 0.12f),
+        dailyGoalMinutes = dailyGoalMinutes.coerceIn(5, 240),
+        autoScrollSpeed = autoScrollSpeed.coerceIn(12, 120)
     )
 }
 
@@ -93,9 +107,17 @@ data class ChapterInfo(val title: String, val start: Int, val end: Int) {
 }
 
 object BookSorting {
-    fun sort(books: List<Book>, mode: SortMode): List<Book> = when (mode) {
-        SortMode.RECENT -> books.sortedByDescending { it.openedAt }
-        SortMode.TITLE -> books.sortedBy { it.title }
-        SortMode.PROGRESS -> books.sortedByDescending { it.fraction }
+    fun sort(books: List<Book>, mode: SortMode, filter: ShelfFilter = ShelfFilter.ALL): List<Book> {
+        val filtered = when (filter) {
+            ShelfFilter.ALL -> books
+            ShelfFilter.UNFINISHED -> books.filterNot { it.isFinished }
+            ShelfFilter.FINISHED -> books.filter { it.isFinished }
+        }
+        val comparator = when (mode) {
+            SortMode.RECENT -> compareByDescending<Book> { it.pinned }.thenByDescending { it.openedAt }
+            SortMode.TITLE -> compareByDescending<Book> { it.pinned }.thenBy { it.title }
+            SortMode.PROGRESS -> compareByDescending<Book> { it.pinned }.thenByDescending { it.fraction }
+        }
+        return filtered.sortedWith(comparator)
     }
 }

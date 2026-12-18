@@ -6,10 +6,85 @@ import org.junit.Test
 
 class CoreModelTest {
     @Test fun boundedPreferencesClampUnsafeValues() {
-        val p = Preferences(textSize = 99, lineSpacing = -1f, readingSpeed = 5000).bounded()
+        val p = Preferences(
+            textSize = 99,
+            lineSpacing = -1f,
+            readingSpeed = 5000,
+            letterSpacingEm = 1.5f,
+            dailyGoalMinutes = 999,
+            autoScrollSpeed = 2
+        ).bounded()
         assertEquals(26, p.textSize)
         assertEquals(1f, p.lineSpacing)
         assertEquals(900, p.readingSpeed)
+        assertEquals(0.12f, p.letterSpacingEm, 0.0001f)
+        assertEquals(240, p.dailyGoalMinutes)
+        assertEquals(12, p.autoScrollSpeed)
+    }
+
+    @Test fun stateCodecRoundTripsExtendedPreferencesAndBookFlags() {
+        val state = LibraryState(
+            books = listOf(
+                Book(
+                    id = "a",
+                    title = "潮声",
+                    author = "作者",
+                    format = "EPUB",
+                    fingerprint = "0".repeat(64),
+                    bytes = 12,
+                    characters = 40,
+                    chapters = 7,
+                    bookmarks = listOf(Bookmark(offset = 8, label = "喜欢", note = "夜读段落")),
+                    pinned = true,
+                    finished = true
+                )
+            ),
+            preferences = Preferences(
+                display = DisplayMode.NIGHT_RED,
+                font = FontMode.SERIF,
+                textSize = 20,
+                textAlign = TextAlignMode.JUSTIFY,
+                letterSpacingEm = 0.04f,
+                enhancedClean = true,
+                dailyGoalMinutes = 30,
+                autoScrollSpeed = 48
+            ),
+            days = listOf(DailyReading("2026-12-15", 120))
+        )
+        assertEquals(state, StateCodec.decode(StateCodec.encode(state)))
+    }
+
+    @Test fun pinnedBooksAlwaysComeFirstAndFilterRespectsFinishedStatus() {
+        val books = listOf(
+            Book("1", "B-Book", format = "TXT", bytes = 10, characters = 100, chapters = 1, progress = 100, openedAt = 30L, finished = true),
+            Book("2", "A-Book", format = "TXT", bytes = 10, characters = 100, chapters = 1, progress = 20, openedAt = 10L, pinned = true),
+            Book("3", "C-Book", format = "TXT", bytes = 10, characters = 100, chapters = 1, progress = 50, openedAt = 20L)
+        )
+        assertEquals(listOf("2", "1", "3"), BookSorting.sort(books, SortMode.RECENT, ShelfFilter.ALL).map { it.id })
+        assertEquals(listOf("2", "3"), BookSorting.sort(books, SortMode.RECENT, ShelfFilter.UNFINISHED).map { it.id })
+        assertEquals(listOf("1"), BookSorting.sort(books, SortMode.RECENT, ShelfFilter.FINISHED).map { it.id })
+    }
+
+    @Test fun librarySearchWithProgressReportsScanProgressAndCapsTotalHits() {
+        val books = listOf(
+            Book("b1", "Book1", format = "TXT", bytes = 10, characters = 100, chapters = 1),
+            Book("b2", "Book2", format = "TXT", bytes = 10, characters = 100, chapters = 1)
+        )
+        val progressEvents = mutableListOf<SearchProgress>()
+        val hits = LibrarySearch.searchStreamWithProgress(
+            books = books,
+            query = "keyword",
+            maxTotalHits = 3,
+            searchBody = { book, _ ->
+                if (book.id == "b1") listOf(1 to "k1", 2 to "k2") else listOf(3 to "k3", 4 to "k4")
+            },
+            onProgress = { progressEvents.add(it) },
+            onUpdate = {}
+        )
+        assertEquals(3, hits.size)
+        assertTrue(progressEvents.isNotEmpty())
+        assertEquals(2, progressEvents.last().totalBooks)
+        assertTrue(progressEvents.last().truncated)
     }
 
     @Test fun stateCodecRoundTripsBookmarksAndPreferences() {

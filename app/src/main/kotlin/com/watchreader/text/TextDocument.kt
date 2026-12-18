@@ -81,6 +81,68 @@ class TextDocument private constructor(val body: File, val index: DocumentIndex)
         return read(start, min(index.length - start, radius * 2))
     }
 
+    /**
+     * 从指定 UTF-16 偏移处抽取首行干净非空文本（跳过纯空白行，压缩连续空格，截断至 [maxChars]）。
+     */
+    fun snippetAt(offset: Int, maxChars: Int = 36): String {
+        if (index.length <= 0 || maxChars <= 0) return ""
+        var cursor = offset.coerceIn(0, index.length)
+        if (cursor >= index.length) return ""
+
+        // 避免从代理对中间起步产生孤立低代理字符
+        if (cursor > 0) {
+            val boundary = read(cursor - 1, 2)
+            if (boundary.length == 2 && boundary[0].isHighSurrogate() && boundary[1].isLowSurrogate()) {
+                cursor++
+            }
+        }
+
+        val out = StringBuilder(maxChars)
+        var startedLine = false
+        var pendingSpace = false
+        val stepSize = maxOf(256, maxChars * 4)
+
+        while (cursor < index.length) {
+            val chunk = read(cursor, stepSize)
+            if (chunk.isEmpty()) break
+            for (ch in chunk) {
+                if (ch == '\n' || ch == '\r') {
+                    if (startedLine) return trimSafeSurrogate(out, maxChars)
+                    continue
+                }
+                if (ch.isWhitespace()) {
+                    if (startedLine) pendingSpace = true
+                    continue
+                }
+                if (!startedLine) {
+                    startedLine = true
+                } else if (pendingSpace && out.isNotEmpty()) {
+                    out.append(' ')
+                    if (out.length >= maxChars) return trimSafeSurrogate(out, maxChars)
+                }
+                pendingSpace = false
+                if (ch.isHighSurrogate() && out.length + 2 > maxChars) {
+                    return trimSafeSurrogate(out, maxChars)
+                }
+                out.append(ch)
+                if (out.length >= maxChars && !ch.isHighSurrogate()) {
+                    return trimSafeSurrogate(out, maxChars)
+                }
+            }
+            cursor += chunk.length
+        }
+        return if (startedLine) trimSafeSurrogate(out, maxChars) else ""
+    }
+
+    private fun trimSafeSurrogate(out: StringBuilder, maxChars: Int): String {
+        var len = min(out.length, maxChars)
+        while (len > 0 && out[len - 1].isWhitespace()) len--
+        if (len > 0 && out[len - 1].isHighSurrogate()) {
+            len--
+        }
+        return out.substring(0, len).trim()
+    }
+
     fun search(query: String, limit: Int = 100, shouldStop: () -> Boolean = { false }): List<Pair<Int, String>> {
         val needle = query.trim()
         if (needle.isEmpty()) return emptyList()

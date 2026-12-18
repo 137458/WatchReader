@@ -1,6 +1,7 @@
 package com.watchreader
 
 import com.watchreader.reading.ReaderWindow
+import com.watchreader.reading.WindowShiftDirection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -69,5 +70,47 @@ class ReaderWindowTest {
                 currentOffset = 500
             )
         )
+    }
+
+    @Test fun preloadsOrShiftsOnlyNearUncoveredWindowEdgesWithSafeOverlapBuffer() {
+        val total = 50_000
+        // 短文不切窗
+        assertFalse(ReaderWindow.shouldPreloadOrShift(0, 8_000, 7_500, 8_000))
+        // 首页顶部不向前切窗
+        assertFalse(ReaderWindow.shouldPreloadOrShift(0, 12_000, 100, total))
+        // 末页底部不向后切窗
+        assertFalse(ReaderWindow.shouldPreloadOrShift(38_000, 12_000, 49_800, total))
+        // 中间窗口中部安全区不切窗
+        assertFalse(ReaderWindow.shouldPreloadOrShift(14_000, 12_000, 20_000, total))
+
+        // 靠近中间窗口上边缘（距离 windowStart <= edgeBuffer）触发 BACKWARD
+        assertTrue(ReaderWindow.shouldPreloadOrShift(14_000, 12_000, 15_000, total, edgeBuffer = 1_500))
+        assertEquals(
+            WindowShiftDirection.BACKWARD,
+            ReaderWindow.detectShiftDirection(14_000, 12_000, 15_000, total, edgeBuffer = 1_500)
+        )
+
+        // 靠近中间窗口下边缘（距离 windowEnd <= edgeBuffer）触发 FORWARD
+        assertTrue(ReaderWindow.shouldPreloadOrShift(14_000, 12_000, 25_000, total, edgeBuffer = 1_500))
+        assertEquals(
+            WindowShiftDirection.FORWARD,
+            ReaderWindow.detectShiftDirection(14_000, 12_000, 25_000, total, edgeBuffer = 1_500)
+        )
+
+        // 切窗后在锚点周围保留重叠安全缓冲区，防止长段丢失视觉焦点
+        val plan = ReaderWindow.planWindowShift(
+            windowStart = 14_000,
+            projectionSourceEndOffset = 12_000,
+            currentOffset = 25_000,
+            documentLength = total,
+            edgeBuffer = 1_500,
+            overlap = 4_000
+        )
+        assertTrue(plan.shouldShift)
+        assertEquals(WindowShiftDirection.FORWARD, plan.direction)
+        assertEquals(25_000, plan.anchorOffset)
+        assertEquals(21_000, plan.nextWindowStart)
+        assertTrue("新窗口应与锚点前方保留至少 4000 字符重叠缓冲", plan.anchorOffset - plan.nextWindowStart >= 4_000)
+        assertTrue("新窗口锚点不应再触发反向或前向边缘重切", !ReaderWindow.shouldPreloadOrShift(plan.nextWindowStart, 12_000, plan.anchorOffset, total, edgeBuffer = 1_500))
     }
 }

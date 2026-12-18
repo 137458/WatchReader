@@ -70,4 +70,15 @@ class StateCodecCorruptionTest {
             StateCodec.decode(StateCodec.encode(LibraryState(days = days)))
         }
     }
+
+    @Test fun outOfRangeExtendedPreferencesAreRejected() {
+        val encoded = StateCodec.encode(LibraryState())
+        val badGoal = encoded.replace("\"dailyGoalMinutes\":15", "\"dailyGoalMinutes\":999")
+        assertNotEquals(encoded, badGoal)
+        assertThrows(IllegalArgumentException::class.java) { StateCodec.decode(badGoal) }
+
+        val badAlign = encoded.replace("\"textAlign\":\"START\"", "\"textAlign\":\"CENTER\"")
+        assertNotEquals(encoded, badAlign)
+        assertThrows(IllegalArgumentException::class.java) { StateCodec.decode(badAlign) }
+    }
 }

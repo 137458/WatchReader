@@ -97,4 +97,49 @@ class TextDocumentTest {
         }
         assertTrue("file handle should be released after close", java.io.File(root, "body.txt").delete())
     }
+
+    @Test fun snippetsAtOffsetSkipBlankLinesCollapseSpacesAndClampToMaxChars() {
+        val root = temporary.newFolder()
+        val text = "第一行忽略\n   \n\u3000\t\n  海风   吹过   灯塔旁的   远方航道  \n下一行"
+        DocumentBuilder.write(text, root)
+        val doc = TextDocument.load(root)
+
+        assertEquals("海风 吹过 灯塔旁的 远", doc.snippetAt(offset = 6, maxChars = 12))
+        assertEquals("第一行忽略", doc.snippetAt(offset = 0, maxChars = 36))
+        assertEquals("", doc.snippetAt(offset = doc.index.length, maxChars = 36))
+
+        // 代理对截断保护与跨块读取
+        val emojiRoot = temporary.newFolder()
+        val emojiText = "🌊".repeat(4100) + "  海🌊风  "
+        DocumentBuilder.write(emojiText, emojiRoot)
+        val emojiDoc = TextDocument.load(emojiRoot)
+        val snippet = emojiDoc.snippetAt(offset = 8200, maxChars = 3)
+        assertEquals("海🌊", snippet)
+        assertEquals("海", emojiDoc.snippetAt(offset = 8200, maxChars = 2))
+
+        doc.close()
+        emojiDoc.close()
+    }
+
+    @Test fun explicitOversizedChapterSplitsStablyWithoutLosingStartOffset() {
+        val root = temporary.newFolder()
+        val prefix = "序幕导读\n"
+        val bodyParagraph = "这是一段很长的单章小说正文内容，包含自然换行分隔。\n"
+        val text = prefix + bodyParagraph.repeat(800)
+        val explicit = listOf(
+            ChapterInfo("唯一超长正文章", prefix.length, text.length)
+        )
+        val index = DocumentBuilder.write(text, root, explicit)
+
+        assertTrue("超长显式单章应稳健分节", index.chapters.size >= 3)
+        assertEquals("开篇", index.chapters.first().title)
+        assertEquals(0, index.chapters.first().start)
+        assertEquals("唯一超长正文章", index.chapters[1].title)
+        assertEquals(prefix.length, index.chapters[1].start)
+        assertTrue(index.chapters[2].title.contains("续 2"))
+        assertEquals(index.length, index.chapters.last().end)
+        for (i in 0 until index.chapters.size - 1) {
+            assertEquals(index.chapters[i].end, index.chapters[i + 1].start)
+        }
+    }
 }

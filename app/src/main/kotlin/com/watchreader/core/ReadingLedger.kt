@@ -8,8 +8,12 @@ data class ReadingSummary(
     val todayMinutes: Long = 0L,
     val weekMinutes: Long = 0L,
     val activeDays: Int = 0,
-    val dailyMinutes: List<DayMinutes> = emptyList()
-)
+    val dailyMinutes: List<DayMinutes> = emptyList(),
+    val dailyGoalMinutes: Int = 15
+) {
+    val goalReachedToday: Boolean get() = todayMinutes >= dailyGoalMinutes.coerceAtLeast(1)
+    val todayGoalFraction: Float get() = (todayMinutes.toFloat() / dailyGoalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
+}
 
 object ReadingLedger {
     fun add(days: List<DailyReading>, day: String, seconds: Long): List<DailyReading> {
@@ -25,7 +29,7 @@ object ReadingLedger {
     fun minutesForDay(days: List<DailyReading>, day: String): Long =
         (days.firstOrNull { it.day == day }?.seconds ?: 0L) / 60L
 
-    fun recentSummary(days: List<DailyReading>, today: String, windowDays: Int = 7): ReadingSummary {
+    fun recentSummary(days: List<DailyReading>, today: String, windowDays: Int = 7, dailyGoalMinutes: Int = 15): ReadingSummary {
         val endDate = runCatching { LocalDate.parse(today) }.getOrNull() ?: return ReadingSummary()
         val count = windowDays.coerceAtLeast(1)
         val startDate = endDate.minusDays((count - 1).toLong())
@@ -43,7 +47,8 @@ object ReadingLedger {
             todayMinutes = (byDay[today] ?: 0L) / 60L,
             weekMinutes = totalSeconds / 60L,
             activeDays = activeDays,
-            dailyMinutes = daily
+            dailyMinutes = daily,
+            dailyGoalMinutes = dailyGoalMinutes.coerceIn(5, 240)
         )
     }
 }

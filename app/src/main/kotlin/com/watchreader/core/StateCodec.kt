@@ -23,7 +23,9 @@ object StateCodec {
                     put("bytes", b.bytes); put("characters", b.characters); put("chapters", b.chapters)
                     put("progress", b.progress); put("addedAt", b.addedAt); put("openedAt", b.openedAt)
                     put("sourceName", b.sourceName)
-                    put("bookmarks", JSONArray().apply { b.bookmarks.forEach { n -> put(JSONObject().put("id", n.id).put("offset", n.offset).put("label", n.label).put("createdAt", n.createdAt)) } })
+                    put("pinned", b.pinned)
+                    put("finished", b.finished)
+                    put("bookmarks", JSONArray().apply { b.bookmarks.forEach { n -> put(JSONObject().put("id", n.id).put("offset", n.offset).put("label", n.label).put("createdAt", n.createdAt).put("note", n.note)) } })
                 })
             }
         })
@@ -71,18 +73,27 @@ object StateCodec {
                 require(characters in 1..MAX_BOOK_CHARACTERS && chapters in 1..characters) { "书籍正文元数据无效" }
                 require(progress in 0..characters) { "书籍阅读进度无效" }
                 require(fingerprint.isEmpty() || fingerprint.matches(fingerprintPattern)) { "书籍指纹无效" }
+                val pinned = if (b.has("pinned")) requiredBoolean(b, "pinned") else false
+                val finished = if (b.has("finished")) requiredBoolean(b, "finished") else false
                 Book(
                     id = id, title = b.getString("title"), author = b.getString("author"),
                     format = b.getString("format"), fingerprint = fingerprint, bytes = bytes, characters = characters,
                     chapters = chapters, progress = progress, addedAt = requiredLong(b, "addedAt"),
                     openedAt = requiredLong(b, "openedAt"),
                     sourceName = sourceName,
+                    pinned = pinned,
+                    finished = finished,
                     bookmarks = b.getJSONArray("bookmarks").toList {
                         requireFields(it, "id", "offset", "label", "createdAt")
                         val bookmarkId = it.getString("id")
                         val offset = requiredInt(it, "offset")
                         require(bookmarkId.isNotBlank() && offset in 0..characters) { "书签状态无效" }
-                        Bookmark(bookmarkId, offset, it.getString("label"), requiredLong(it, "createdAt"))
+                        val note = if (it.has("note") && !it.isNull("note")) {
+                            val rawNote = it.get("note")
+                            require(rawNote is String) { "书签备注无效" }
+                            rawNote
+                        } else ""
+                        Bookmark(bookmarkId, offset, it.getString("label"), requiredLong(it, "createdAt"), note)
                     }
                 )
             }
@@ -106,6 +117,11 @@ object StateCodec {
         put("lineSpacing", p.lineSpacing.toDouble()); put("cleanTypography", p.cleanTypography)
         put("keepScreenOn", p.keepScreenOn); put("haptics", p.haptics); put("tapMode", p.tapMode.name)
         put("sort", p.sort.name); put("readingSpeed", p.readingSpeed); put("autoAdvance", p.autoAdvance)
+        put("textAlign", p.textAlign.name)
+        put("letterSpacingEm", p.letterSpacingEm.toDouble())
+        put("enhancedClean", p.enhancedClean)
+        put("dailyGoalMinutes", p.dailyGoalMinutes)
+        put("autoScrollSpeed", p.autoScrollSpeed)
     }
 
     private fun readPreferences(o: JSONObject) = Preferences(
@@ -119,7 +135,18 @@ object StateCodec {
         tapMode = requiredEnum(o, "tapMode"),
         sort = requiredEnum(o, "sort"),
         readingSpeed = requiredInt(o, "readingSpeed").also { require(it in 60..900) { "阅读速度无效" } },
-        autoAdvance = requiredBoolean(o, "autoAdvance")
+        autoAdvance = requiredBoolean(o, "autoAdvance"),
+        textAlign = if (o.has("textAlign")) requiredEnum(o, "textAlign") else TextAlignMode.START,
+        letterSpacingEm = if (o.has("letterSpacingEm")) {
+            requiredDouble(o, "letterSpacingEm").also { require(it.isFinite() && it in 0.0..0.12) { "字距无效" } }.toFloat()
+        } else 0f,
+        enhancedClean = if (o.has("enhancedClean")) requiredBoolean(o, "enhancedClean") else false,
+        dailyGoalMinutes = if (o.has("dailyGoalMinutes")) {
+            requiredInt(o, "dailyGoalMinutes").also { require(it in 5..240) { "每日目标无效" } }
+        } else 15,
+        autoScrollSpeed = if (o.has("autoScrollSpeed")) {
+            requiredInt(o, "autoScrollSpeed").also { require(it in 12..120) { "滚屏速度无效" } }
+        } else 36
     )
 
     private inline fun <reified T : Enum<T>> requiredEnum(json: JSONObject, key: String): T =

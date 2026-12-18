@@ -16,7 +16,7 @@ object DocumentBuilder {
         require(normalized.isNotBlank()) { "正文为空" }
         root.mkdirs()
         File(root, "body.txt").outputStream().buffered().use { it.write(normalized.toByteArray(StandardCharsets.UTF_8)) }
-        val resolvedChapters = normalizeExplicitChapters(chapters, normalized.length) ?: headings(normalized)
+        val resolvedChapters = normalizeExplicitChapters(chapters, normalized) ?: headings(normalized)
         val index = DocumentIndex(normalized.length, resolvedChapters, checkpoints(normalized))
         File(root, "index.json").writeText(IndexCodec.encode(index))
         return index
@@ -25,38 +25,58 @@ object DocumentBuilder {
     fun normalize(value: String): String = value.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
         .replace("\u0000", "").replace(Regex("[ \\t]+(?=\\n)"), "").trim()
 
-    private fun normalizeExplicitChapters(chapters: List<ChapterInfo>, totalLength: Int): List<ChapterInfo>? {
-        if (chapters.isEmpty()) return null
+    private fun normalizeExplicitChapters(chapters: List<ChapterInfo>, text: String): List<ChapterInfo>? {
+        val totalLength = text.length
+        if (chapters.isEmpty() || totalLength <= 0) return null
         val cleaned = chapters
             .mapNotNull { ch ->
                 val title = ch.title.trim().replace(Regex("\\s+"), " ").take(80)
-                if (title.isBlank() || ch.start !in 0 until totalLength) null else ch.start to title
+                if (title.isBlank() || ch.start !in 0 until totalLength) {
+                    null
+                } else {
+                    val safeStart = alignSurrogateBoundary(text, ch.start)
+                    safeStart to title
+                }
             }
             .sortedBy { it.first }
             .distinctBy { it.first }
         if (cleaned.isEmpty()) return null
         val starts = if (cleaned.first().first > 0) listOf(0 to "开篇") + cleaned else cleaned
-        return starts.mapIndexed { i, item ->
-            ChapterInfo(item.second, item.first, starts.getOrNull(i + 1)?.first ?: totalLength)
+        return expandOversizedChapters(starts, text, hasRecognizedHeadings = true)
+    }
+
+    private fun alignSurrogateBoundary(text: String, offset: Int): Int {
+        if (offset in 1 until text.length && text[offset].isLowSurrogate() && text[offset - 1].isHighSurrogate()) {
+            return offset - 1
         }
+        return offset
     }
 
     private fun headings(text: String): List<ChapterInfo> {
         val found = heading.findAll(text).map { it.range.first to it.value.trim().replace(Regex("\\s+"), " ") }.distinctBy { it.first }.toList()
         val initial = if (found.isEmpty() || found.first().first > 0) listOf(0 to "开篇") + found else found
+        return expandOversizedChapters(initial, text, hasRecognizedHeadings = found.isNotEmpty())
+    }
+
+    private fun expandOversizedChapters(
+        initial: List<Pair<Int, String>>,
+        text: String,
+        hasRecognizedHeadings: Boolean
+    ): List<ChapterInfo> {
         val expanded = ArrayList<Pair<Int, String>>(initial.size)
         for (i in initial.indices) {
             val (start, title) = initial[i]
             val end = initial.getOrNull(i + 1)?.first ?: text.length
+            if (start >= end) continue
             expanded += start to title
             if (end - start <= SEGMENT_THRESHOLD) continue
 
             var cursor = start
             var partIndex = 2
             while (end - cursor > SEGMENT_THRESHOLD) {
-                val cut = findSegmentBreak(text, cursor, end)
+                val cut = alignSurrogateBoundary(text, findSegmentBreak(text, cursor, end))
                 if (cut <= cursor || cut >= end) break
-                val segTitle = if (found.isEmpty() && start == 0) {
+                val segTitle = if (!hasRecognizedHeadings && start == 0) {
                     "第 $partIndex 节"
                 } else {
                     "${title.take(68)} (续 $partIndex)"
@@ -66,6 +86,7 @@ object DocumentBuilder {
                 partIndex++
             }
         }
+        if (expanded.isEmpty()) return listOf(ChapterInfo("开篇", 0, text.length))
         return expanded.mapIndexed { i, item ->
             ChapterInfo(item.second.take(80), item.first, expanded.getOrNull(i + 1)?.first ?: text.length)
         }
