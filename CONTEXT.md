@@ -16,8 +16,7 @@ Supported import formats and build commands are in [README.md](README.md). Devic
 ## Watch Interaction
 
 - `WristActivity` intercepts crown input; `CrownInput` normalizes rotary and pointer-style axes, applies the system scroll factor at 0.5x, and enforces a one-pixel minimum.
-- Scroll haptics count pixels actually consumed by the reader or list. The threshold comes from `crown_vibrator_instance` and defaults to 24px. RSVP rate changes use the strong damper in `reading/Rsvp.kt`.
-- Discrete focus-wheel navigation is limited to the empty bookshelf and transfer screen.
+- Scroll haptics count pixels actually consumed by the reader or list. The threshold comes from `crown_vibrator_instance` and defaults to 24px. All scrollable screens and reader overlays (including the empty bookshelf, LAN transfer screen, and seek overlay) uniformly scroll vertically via `CrownScalingList` or the reader viewport; only the non-scrolling RSVP screen keeps the strong damper in `reading/Rsvp.kt` (discrete focus-wheel routing was removed).
 - ColorOS linearmotor effect 302 is optional; other devices use the Android vibrator fallback. Round-screen insets are calculated from the current window dimensions by `RoundLayout`.
 - The app nests Material 3 and Wear Compose Material 3 themes across light, dark, and pure-black deep-red night-vision palettes (`DisplayMode.NIGHT_RED`). Prefer those theme tokens and components over custom UI.
 - Reader auto-scroll halts on touch, crown input, tap, overlay open, or `ON_PAUSE`/`ON_STOP` lifecycle transitions; full-book seek overlays require explicit confirmation before jumping.

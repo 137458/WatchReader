@@ -9,13 +9,13 @@
 ## 设计
 
 - 针对 Android 11 的圆屏手表，Wear Material 3 嵌入标准 Material 3。按窗口、密度和圆弦计算阅读、标题和操作条的可用空间。系统返回与右滑手势分别负责触发，但共用 `ReaderNavigation.backTarget` 页面目标。
-- 表冠由 `WristActivity` 顶层拦截并排队，经 `CrownInput` 归一化；列表和阅读页按实际消费位移计振，调速、焦点使用独立规则。当前实现见 `app/src/main/kotlin/com/watchreader/device/CrownInput.kt`，设备触觉输出见 ADR-026。
+- 表冠由 `WristActivity` 顶层拦截并排队，经 `CrownInput` 归一化；所有列表（含空书架、无线传书与寻道浮层）及阅读页统一连续上下滚动并按实际消费位移计振，仅闪读调速使用独立强阻尼规则（ADR-020 离散焦点轮选已废除）。当前实现见 `app/src/main/kotlin/com/watchreader/device/CrownInput.kt`，设备触觉输出见 ADR-026。
 - 应用私有存储保留书籍原件，解析到按块随机读取的 UTF-8 文件。目录不跟随渲染分块。书签、进度、搜索与闪读共享规范文本的 UTF-16 偏移。用 DataStore 提交完整书架和偏好。
 - 文件先写到隔离区，建索引和校验成功后才发布。导出只包含原件和元数据。恢复先预览，校验后合并。离开传书页或进入后台关闭监听。手表不需要常驻服务。
 - 作出本决策时（2026-12-15）尚无连接手表；后续硬件结论以本节记录和 `docs/DEVICE.md` 为准。
 
 ## 界面与兼容性核验
 
-- 书架、搜索、设置、目录、书签、闪读与传书使用 `CrownScalingList` 和圆屏 SafeArea；列表关闭 Wear Compose 自带旋钮路由。传书页在服务开关与返回动作间轮选焦点；书架空态沿用 ADR-020 的焦点轮选。阅读正文按实际消费滚动像素计振。
+- 书架（含空态与有书态）、搜索、设置、目录、书签、传书与寻道浮层统一使用 `CrownScalingList` 连续滚动与圆屏 SafeArea（关闭 Wear Compose 自带旋钮路由，仅保留 `CrownInput` 统一流）；闪读页保持强阻尼调速；全列表与阅读正文按实际消费滚动像素计振。
 - 搜索命中以 `SearchHit.offset` 作为阅读入口；常规书架打开仍恢复已保存进度。系统返回与右滑返回使用相同页面目标。
 - 2026-12-17 的 Release 检查在 OWW251（固件 `OWW251_11_A.319`，Android 11 / API 30）成功启动应用。该检查不等于完整验证所有 Wear Compose 控件、表冠交互或圆屏布局；详见 `docs/DEVICE.md`。

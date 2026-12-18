@@ -12,9 +12,10 @@
 - Stream PalmDOC/MOBI records via `RandomAccessFile` to avoid 64 MiB heap spikes, parse PalmDB/MOBI/EXTH title, author, and encoding metadata, and replace naive tag stripping with HTML entity decoding and paragraph breaks.
 - Split oversized untitled sections at paragraph boundaries, add bounded 4096-char LRU block caching with handle reuse in `TextDocument`, and add CJK-aware hybrid tokenization, cross-64KB window continuation, position write-back, reading-time tracking, and `FLAG_KEEP_SCREEN_ON` in RSVP.
 - Add per-session 128-bit token authentication, standard HTTP status reason phrases, throttled upload progress reporting, and a multi-file responsive HTML upload queue to foreground LAN transfer; serialize library/backup mutations with a shared `LibraryMutationLock`.
-- Add `searching` state and title/author matching to cross-book search, debounced slider persistence and a 7-day reading summary card in Settings, top-level quick actions and midnight day-refresh on the Shelf, and `KEYCODE_DPAD_CENTER`/`KEYCODE_ENTER` activation for discrete crown focus buttons.
+- Add `searching` state and title/author matching to cross-book search, debounced slider persistence and a 7-day reading summary card in Settings, and top-level quick actions and midnight day-refresh on the Shelf.
 
 ### Improved
+- Unify crown behavior across all scrollable screens and overlays (including empty Shelf, LAN Transfer, and Seek overlay) to continuous vertical scrolling, removing discrete `CrownFocusStepper`/`focusCrown` focus-wheel routing while retaining 0.5x + >=1px normalization, 24px gear haptics, and RSVP WPM damping.
 - Split oversized modules (`FormatParser`, `BackupManager`, `SearchSettingsScreen`, `ShelfScreen`, `ReaderScreen`, `HttpTransferServer`) into focused files; stream HTML/XHTML files in chunks and decode PalmDOC/MOBI records incrementally with extended East Asian/Cyrillic codepages (`936`/`54936`, `950`, `932`, `949`, `1200`, `1201`, `1251`) and chapter/pagebreak extraction.
 - Smooth `ReaderWindow` cross-window edge shifting (`planWindowShift`), switch `ReaderViewModel.state` to `SharingStarted.Eagerly`, and guard `savePosition`/`addBookmark` against concurrent deletion races and remote deletes.
 - Refine `ShelfScreen` empty-state format list (all 8 supported formats), narrow/wide round-watch card alignment, and `SwipeToReveal` + long-press pin/finish/delete controls.
@@ -29,7 +30,7 @@
 - Expand Search and Settings list viewports by moving bottom safe padding into list content padding, refine chapter/bookmark/transfer/overlay cards and destructive button styling, and add QR quiet-zone framing.
 - Refined bookshelf, search, settings, chapter, bookmark, RSVP, and transfer screens for round safe areas; route list input through scaling lists and support swipe-back navigation.
 - Open search hits at their matching text, keep reader controls on demand, pin the search field, and preserve the transfer address during uploads.
-- Improve shelf ordering, chapter/bookmark context, transfer QR codes, RSVP position feedback, and crown focus on empty or non-scrolling screens.
+- Improve shelf ordering, chapter/bookmark context, transfer QR codes, and RSVP position feedback.
 - Bridge Material 3 roles into Wear Compose, use compact theme/font choices, and expose custom controls and blocking overlays with accessibility semantics.
 
 ### Fixed
