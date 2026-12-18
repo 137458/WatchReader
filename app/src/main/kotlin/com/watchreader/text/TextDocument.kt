@@ -14,36 +14,66 @@ data class DocumentIndex(val length: Int, val chapters: List<ChapterInfo>, val c
 
 class TextDocument private constructor(val body: File, val index: DocumentIndex) : AutoCloseable {
     private val lock = Any()
+    private val file = RandomAccessFile(body, "r")
+    private var closed = false
+    private val blockCache = object : LinkedHashMap<Int, String>(MAX_CACHED_BLOCKS + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, String>?): Boolean = size > MAX_CACHED_BLOCKS
+    }
 
     fun read(offset: Int, count: Int): String = synchronized(lock) {
+        check(!closed) { "TextDocument 已关闭" }
         val start = offset.coerceIn(0, index.length)
         if (count <= 0 || start >= index.length) return ""
-        val point = index.checkpoints.lastOrNull { it.chars <= start } ?: Checkpoint(0, 0)
-        RandomAccessFile(body, "r").use { file ->
-            file.seek(point.bytes)
-            val input = object : java.io.InputStream() {
-                override fun read(): Int = file.read()
-                override fun read(b: ByteArray, off: Int, len: Int): Int = file.read(b, off, len)
-            }
-            java.io.InputStreamReader(input, StandardCharsets.UTF_8).use { reader ->
-                var remaining = start - point.chars
-                val scratch = CharArray(2048)
-                while (remaining > 0) {
-                    val n = reader.read(scratch, 0, min(remaining, scratch.size))
-                    if (n < 0) break
-                    remaining -= n
-                }
-                val out = StringBuilder(min(count, 8192))
-                var left = count
-                while (left > 0) {
-                    val n = reader.read(scratch, 0, min(left, scratch.size))
-                    if (n < 0) break
-                    out.append(scratch, 0, n)
-                    left -= n
-                }
-                out.toString()
+        val end = min(index.length, start + count)
+        val firstBlock = start / BLOCK_CHARS
+        val lastBlock = (end - 1) / BLOCK_CHARS
+        if (firstBlock == lastBlock) {
+            val block = loadBlockLocked(firstBlock)
+            val blockStart = firstBlock * BLOCK_CHARS
+            return block.substring(start - blockStart, end - blockStart)
+        }
+        val out = StringBuilder(end - start)
+        for (blockIndex in firstBlock..lastBlock) {
+            val block = loadBlockLocked(blockIndex)
+            val blockStart = blockIndex * BLOCK_CHARS
+            val sliceStart = max(0, start - blockStart)
+            val sliceEnd = min(block.length, end - blockStart)
+            if (sliceStart < sliceEnd) {
+                out.append(block, sliceStart, sliceEnd)
             }
         }
+        out.toString()
+    }
+
+    private fun loadBlockLocked(blockIndex: Int): String {
+        blockCache[blockIndex]?.let { return it }
+        val blockStart = blockIndex * BLOCK_CHARS
+        val blockLen = min(BLOCK_CHARS, index.length - blockStart)
+        val point = index.checkpoints.lastOrNull { it.chars <= blockStart } ?: Checkpoint(0, 0)
+        file.seek(point.bytes)
+        val input = object : java.io.InputStream() {
+            override fun read(): Int = file.read()
+            override fun read(b: ByteArray, off: Int, len: Int): Int = file.read(b, off, len)
+        }
+        val reader = java.io.InputStreamReader(input, StandardCharsets.UTF_8)
+        var remaining = blockStart - point.chars
+        val scratch = CharArray(2048)
+        while (remaining > 0) {
+            val n = reader.read(scratch, 0, min(remaining, scratch.size))
+            if (n < 0) break
+            remaining -= n
+        }
+        val out = StringBuilder(blockLen)
+        var left = blockLen
+        while (left > 0) {
+            val n = reader.read(scratch, 0, min(left, scratch.size))
+            if (n < 0) break
+            out.append(scratch, 0, n)
+            left -= n
+        }
+        val text = out.toString()
+        blockCache[blockIndex] = text
+        return text
     }
 
     fun excerptAround(offset: Int, radius: Int = 80): String {
@@ -77,9 +107,18 @@ class TextDocument private constructor(val body: File, val index: DocumentIndex)
         return result
     }
 
-    override fun close() = Unit
+    override fun close() = synchronized(lock) {
+        if (!closed) {
+            closed = true
+            blockCache.clear()
+            file.close()
+        }
+    }
 
     companion object {
+        private const val BLOCK_CHARS = 4096
+        private const val MAX_CACHED_BLOCKS = 16
+
         fun load(root: File): TextDocument {
             val body = File(root, "body.txt")
             val indexFile = File(root, "index.json")

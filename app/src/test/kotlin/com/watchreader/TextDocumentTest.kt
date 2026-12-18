@@ -1,5 +1,6 @@
 package com.watchreader
 
+import com.watchreader.core.ChapterInfo
 import com.watchreader.text.DocumentBuilder
 import com.watchreader.text.TextDocument
 import org.junit.Assert.*
@@ -38,5 +39,62 @@ class TextDocumentTest {
         val root = temporary.newFolder()
         val index = DocumentBuilder.write("序章\n内容", root)
         assertEquals(index, com.watchreader.text.IndexCodec.decode(java.io.File(root, "index.json").readText()))
+    }
+
+    @Test fun recognizesExtendedChapterHeadingsAndSegmentsLongHeadinglessText() {
+        val root1 = temporary.newFolder()
+        val headed = "引子\n前情提要\nPart 1 Arrival\n正文内容\nPrologue\n最后一段"
+        val index1 = DocumentBuilder.write(headed, root1)
+        assertEquals(listOf("引子", "Part 1 Arrival", "Prologue"), index1.chapters.map { it.title })
+
+        val root2 = temporary.newFolder()
+        val paragraph = "这是一段没有章节标题的长篇正文内容，用来测试超长无标题分段。\n"
+        val longText = paragraph.repeat(700) // ~22,400 chars
+        val index2 = DocumentBuilder.write(longText, root2)
+        assertTrue("expected multiple virtual chapters for long headingless text", index2.chapters.size >= 2)
+        assertEquals(0, index2.chapters.first().start)
+        assertEquals(index2.length, index2.chapters.last().end)
+        for (i in 0 until index2.chapters.size - 1) {
+            assertEquals(index2.chapters[i].end, index2.chapters[i + 1].start)
+        }
+    }
+
+    @Test fun usesExplicitChaptersWhenProvidedAndFallsBackWhenEmpty() {
+        val root = temporary.newFolder()
+        val text = "前置说明\n正文第一部分\n正文第二部分"
+        val explicit = listOf(
+            ChapterInfo("真实目录一", 5, 12),
+            ChapterInfo("真实目录二", 12, text.length)
+        )
+        val index = DocumentBuilder.write(text, root, explicit)
+        assertEquals(listOf("开篇", "真实目录一", "真实目录二"), index.chapters.map { it.title })
+        assertEquals(0, index.chapters.first().start)
+        assertEquals(5, index.chapters.first().end)
+    }
+
+    @Test fun cachesBlocksInLruAndClosesFileHandleOnClose() {
+        val root = temporary.newFolder()
+        val text = (0 until 20).joinToString("") { idx ->
+            val tag = "B%02d".format(idx)
+            tag + "字".repeat(4096 - tag.length)
+        }
+        DocumentBuilder.write(text, root)
+        val doc = TextDocument.load(root)
+
+        val firstRead = doc.read(0, 5000)
+        assertEquals(text.substring(0, 5000), firstRead)
+        val tailOffset = 18 * 4096 + 100
+        assertEquals(text.substring(tailOffset, tailOffset + 300), doc.read(tailOffset, 300))
+        // 再次读取开头（即使被 LRU 淘汰也能正确重新加载）
+        assertEquals(text.substring(0, 100), doc.read(0, 100))
+
+        doc.close()
+        try {
+            doc.read(0, 10)
+            fail("expected read after close to fail")
+        } catch (_: IllegalStateException) {
+            // expected
+        }
+        assertTrue("file handle should be released after close", java.io.File(root, "body.txt").delete())
     }
 }
