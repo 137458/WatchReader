@@ -119,7 +119,6 @@ class WristInputTest {
         compose.onNodeWithText("保持亮屏").assertIsDisplayed()
 
         dispatchBurst(InputDevice.SOURCE_MOUSE, MotionEvent.AXIS_VSCROLL, -20f, 180)
-        compose.onNodeWithText("设置").assertIsDisplayed()
         compose.onNodeWithText("恢复").assertIsDisplayed()
         compose.onNodeWithText("保持亮屏").assertIsNotDisplayed()
 
@@ -244,6 +243,7 @@ class WristInputTest {
         model.clearMessage()
         compose.waitForIdle()
 
+        scrollUntilDisplayed(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 20f, "传书")
         compose.onNodeWithText("传书").assertIsDisplayed()
         compose.onNodeWithText("设置").assertIsDisplayed().performClick()
         awaitDisplayed("保持亮屏")
@@ -251,8 +251,8 @@ class WristInputTest {
 
     @Test fun settingsDisplaysWeeklyReadingSummaryCard() {
         compose.onNodeWithText("设置").performClick()
-        scrollUntilDisplayed(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 2f, "近 7 日阅读")
-        compose.onNodeWithText("近 7 日阅读").assertIsDisplayed()
+        scrollUntilDisplayed(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 2f, "今日阅读")
+        compose.onNodeWithText("今日阅读").assertIsDisplayed()
     }
 
     @Test fun searchShowsLoadingInsteadOfEmptyStateDuringDebounceAndMatchesTitle() {
@@ -263,6 +263,7 @@ class WristInputTest {
         model.clearMessage()
         compose.waitForIdle()
 
+        scrollUntilDisplayed(InputDevice.SOURCE_ROTARY_ENCODER, MotionEvent.AXIS_SCROLL, 20f, "搜索")
         compose.onNodeWithText("搜索").performClick()
         compose.onNodeWithText("书名、作者或关键词…").assertIsDisplayed()
         compose.onNode(hasSetTextAction()).performTextInput("宇宙航行")

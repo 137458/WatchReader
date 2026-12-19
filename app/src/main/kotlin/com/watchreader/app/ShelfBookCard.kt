@@ -48,7 +48,8 @@ import com.watchreader.ui.WatchActionButton
 import com.watchreader.ui.WatchActionTone
 
 /**
- * 书架书籍卡片：采用左色条视觉锚点与精致微描边，支持左滑删除与长按双行居中动作面板。
+ * 书架书籍卡片：支持大卡片（首本/当前在读）与标准舒展大卡片两种层级，
+ * 直观呈现进度百分比、章节、字数、书签与状态徽章，保留左滑删除与长按操作面板。
  */
 @Composable
 internal fun BookCard(
@@ -56,6 +57,7 @@ internal fun BookCard(
     isLatest: Boolean,
     open: (Book) -> Unit,
     delete: (Book) -> Unit,
+    hero: Boolean = false,
     onTogglePin: (Book) -> Unit = {},
     onToggleFinished: (Book) -> Unit = {}
 ) {
@@ -63,6 +65,15 @@ internal fun BookCard(
     val (badgeBg, badgeFg) = formatBadgeColors(book.format)
     val formatLabel = displayFormatLabel(book.format)
     var actionsExpanded by remember(book.id) { mutableStateOf(false) }
+    val cardShape = RoundedCornerShape(if (hero) 24.dp else 20.dp)
+    val barHeight = if (hero) 6.dp else 4.dp
+    val metaText = remember(book.chapters, book.characters, book.bookmarks.size) {
+        buildList {
+            add("${book.chapters}章")
+            if (book.characters > 0) add(formatCharacterCount(book.characters))
+            if (book.bookmarks.isNotEmpty()) add("${book.bookmarks.size}签")
+        }.joinToString(" · ")
+    }
 
     SwipeToReveal(
         primaryAction = {
@@ -88,47 +99,35 @@ internal fun BookCard(
             onLongClick = { actionsExpanded = !actionsExpanded },
             onLongClickLabel = "操作《${book.title}》",
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = cardShape,
             colors = CardDefaults.cardColors(
-                containerColor = if (book.pinned || isLatest) {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainer
+                containerColor = when {
+                    hero -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    book.pinned || isLatest -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    else -> MaterialTheme.colorScheme.surfaceContainer
                 },
                 contentColor = MaterialTheme.colorScheme.onSurface
             ),
             border = when {
-                book.pinned -> BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary)
-                isLatest -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                book.pinned -> BorderStroke(1.2.dp, MaterialTheme.colorScheme.tertiary)
+                hero || isLatest -> BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
                 else -> BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant)
             },
-            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 10.dp)
+            contentPadding = if (hero) {
+                PaddingValues(horizontal = 13.dp, vertical = 12.dp)
+            } else {
+                PaddingValues(horizontal = 12.dp, vertical = 11.dp)
+            }
         ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (book.pinned || isLatest) {
-                    Box(
-                        Modifier
-                            .width(3.dp)
-                            .fillMaxHeight()
-                            .padding(vertical = 2.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (book.pinned) MaterialTheme.colorScheme.tertiary
-                                else MaterialTheme.colorScheme.primary
-                            )
-                    )
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (hero) 7.dp else 6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Row(
-                        Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.Top
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (book.pinned) {
                             CardStatusBadge(
@@ -136,99 +135,158 @@ internal fun BookCard(
                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                             )
+                        } else if (hero && isLatest) {
+                            CardStatusBadge(
+                                label = "继续阅读",
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        } else if (isLatest) {
+                            CardStatusBadge(
+                                label = "最近",
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         }
+                        if (book.isFinished) {
+                            CardStatusBadge(
+                                label = "已读",
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                semanticDescription = "阅读状态：已读完"
+                            )
+                        }
+                    }
+                    Text(
+                        formatLabel,
+                        modifier = Modifier
+                            .background(badgeBg, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        color = badgeFg,
+                        style = WearMaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
+                }
+
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (book.pinned || hero || isLatest) {
+                        Box(
+                            Modifier
+                                .width(if (hero) 3.5.dp else 3.dp)
+                                .fillMaxHeight()
+                                .padding(vertical = 2.dp)
+                                .background(
+                                    if (book.pinned) MaterialTheme.colorScheme.tertiary
+                                    else MaterialTheme.colorScheme.primary,
+                                    CircleShape
+                                )
+                        )
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             book.title,
-                            modifier = Modifier.weight(1f),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onSurface,
-                            style = WearMaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                            style = if (hero) {
+                                WearMaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            } else {
+                                WearMaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                            }
                         )
+                        if (book.author.isNotBlank()) {
+                            Text(
+                                book.author,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = WearMaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                    if (!actionsExpanded) {
                         Text(
-                            formatLabel,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(badgeBg)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                            color = badgeFg,
-                            style = WearMaterialTheme.typography.labelSmall,
+                            if (book.isFinished) "100%" else "${book.percent}%",
+                            color = when {
+                                book.isFinished -> MaterialTheme.colorScheme.secondary
+                                hero || isLatest -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurface
+                            },
+                            style = (if (hero) {
+                                WearMaterialTheme.typography.titleLarge
+                            } else {
+                                WearMaterialTheme.typography.titleSmall
+                            }).copy(fontWeight = FontWeight.Bold),
                             maxLines = 1
                         )
                     }
-                    if (actionsExpanded) {
-                        BookCardActionPanel(
-                            book = book,
-                            onPinClick = {
-                                actionsExpanded = false
-                                onTogglePin(book)
-                            },
-                            onFinishedClick = {
-                                actionsExpanded = false
-                                onToggleFinished(book)
-                            },
-                            onDeleteClick = {
-                                actionsExpanded = false
-                                delete(book)
-                            },
-                            onCollapseClick = { actionsExpanded = false }
-                        )
-                    } else {
+                }
+
+                if (actionsExpanded) {
+                    BookCardActionPanel(
+                        book = book,
+                        onPinClick = {
+                            actionsExpanded = false
+                            onTogglePin(book)
+                        },
+                        onFinishedClick = {
+                            actionsExpanded = false
+                            onToggleFinished(book)
+                        },
+                        onDeleteClick = {
+                            actionsExpanded = false
+                            delete(book)
+                        },
+                        onCollapseClick = { actionsExpanded = false }
+                    )
+                } else {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(barHeight)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    ) {
                         Box(
                             Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                        ) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth(book.fraction.coerceIn(0f, 1f))
-                                    .height(4.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isLatest) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
-                            )
-                        }
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                if (book.isFinished) "已读完 · ${book.chapters} 章" else "${book.percent}% · ${book.chapters} 章",
-                                modifier = Modifier.weight(1f),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = WearMaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val trailingLabel = when {
-                                isLatest && book.bookmarks.isNotEmpty() -> "最近 · ${book.bookmarks.size}签"
-                                isLatest -> "最近 · 继续"
-                                book.bookmarks.isNotEmpty() -> "${book.bookmarks.size} 签"
-                                else -> null
-                            }
-                            if (book.isFinished) {
-                                CardStatusBadge(
-                                    label = "已读",
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    semanticDescription = "阅读状态：已读完"
+                                .fillMaxWidth(if (book.isFinished) 1f else book.fraction.coerceIn(0f, 1f))
+                                .height(barHeight)
+                                .background(
+                                    when {
+                                        book.isFinished -> MaterialTheme.colorScheme.secondary
+                                        hero || isLatest -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.secondary
+                                    },
+                                    CircleShape
                                 )
-                            } else if (trailingLabel != null) {
-                                Text(
-                                    trailingLabel,
-                                    color = if (isLatest) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
-                                    style = WearMaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    maxLines = 1
-                                )
-                            }
-                        }
+                        )
                     }
+                    Text(
+                        metaText,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = WearMaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
     }
+}
+
+private fun formatCharacterCount(count: Int): String = when {
+    count >= 10_000 -> {
+        val wan = count / 10_000
+        val tenth = (count % 10_000) / 1_000
+        if (tenth > 0) "${wan}.${tenth}万字" else "${wan}万字"
+    }
+    else -> "${count}字"
 }
 
 @Composable
@@ -239,8 +297,7 @@ private fun CardStatusBadge(
     semanticDescription: String? = null
 ) {
     val modifier = Modifier
-        .clip(RoundedCornerShape(6.dp))
-        .background(containerColor)
+        .background(containerColor, RoundedCornerShape(6.dp))
         .padding(horizontal = 5.dp, vertical = 2.dp)
         .let { base ->
             if (semanticDescription != null) {

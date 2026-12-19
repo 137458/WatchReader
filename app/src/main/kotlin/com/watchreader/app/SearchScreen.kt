@@ -26,12 +26,18 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -42,9 +48,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
+import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
 import com.watchreader.core.Book
 import com.watchreader.core.SearchHit
@@ -86,27 +94,24 @@ internal fun Search(
         round = metrics.isRound
     ).dp
     val cleanQuery = query.trim()
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    val density = LocalDensity.current
+    var headerHeightDp by remember { mutableStateOf(80.dp) }
+    val bg = MaterialTheme.colorScheme.background
 
-    Column(Modifier.fillMaxSize()) {
-        SearchHeaderBar(
-            query = query,
-            setQuery = setQuery,
-            scopedBook = scopedBook,
-            onClearScope = onClearScope,
-            titleHorizontalPadding = titleArcHorizontal,
-            inputHorizontalPadding = inputArcHorizontal
-        )
-
+    Box(Modifier.fillMaxSize()) {
         CrownScalingList(
             crown = crown,
             hapticsEnabled = hapticsEnabled,
             vibration = vibration,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
+            showScrollIndicator = false,
             showEdgeFade = true,
+            state = listState,
             contentPadding = PaddingValues(
                 start = listHorizontal,
                 end = listHorizontal,
-                top = 4.dp,
+                top = headerHeightDp + 4.dp,
                 bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
             ),
             autoCentering = null
@@ -149,6 +154,35 @@ internal fun Search(
                 }
             }
         }
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        0f to bg,
+                        0.82f to bg.copy(alpha = 0.94f),
+                        1f to Color.Transparent
+                    )
+                )
+                .onSizeChanged { size ->
+                    val measured = with(density) { size.height.toDp() }
+                    if (measured > 0.dp) headerHeightDp = measured
+                }
+        ) {
+            SearchHeaderBar(
+                query = query,
+                setQuery = setQuery,
+                scopedBook = scopedBook,
+                onClearScope = onClearScope,
+                titleHorizontalPadding = titleArcHorizontal,
+                inputHorizontalPadding = inputArcHorizontal
+            )
+        }
+        ScrollIndicator(
+            state = listState,
+            modifier = Modifier.align(Alignment.CenterEnd)
+        )
     }
 }
 
@@ -194,8 +228,7 @@ private fun SearchHeaderBar(
                 .fillMaxWidth()
                 .padding(horizontal = inputHorizontalPadding)
                 .heightIn(min = 42.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
                 .border(BorderStroke(1.dp, activeBorderColor), CircleShape)
                 .padding(start = 12.dp, top = 4.dp, end = if (query.isNotEmpty()) 4.dp else 12.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -256,8 +289,7 @@ private fun SearchScopeBanner(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(MaterialTheme.colorScheme.surfaceContainer, CircleShape)
             .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
             .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -290,8 +322,7 @@ private fun SearchPromptCard() {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(18.dp))
             .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(18.dp))
             .padding(horizontal = 12.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

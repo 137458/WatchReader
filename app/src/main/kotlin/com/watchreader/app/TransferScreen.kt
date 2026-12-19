@@ -178,10 +178,10 @@ fun TransferScreen(
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Row(
                     Modifier
-                        .clip(CircleShape)
                         .background(
                             if (running) M3MaterialTheme.colorScheme.secondaryContainer
-                            else M3MaterialTheme.colorScheme.surfaceContainerHigh
+                            else M3MaterialTheme.colorScheme.surfaceContainerHigh,
+                            CircleShape
                         )
                         .border(
                             BorderStroke(
@@ -245,8 +245,7 @@ fun TransferScreen(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(M3MaterialTheme.colorScheme.surfaceContainer)
+                        .background(M3MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
                         .border(BorderStroke(0.8.dp, M3MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(14.dp))
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -339,8 +338,7 @@ private fun TransferQrImage(address: String) {
             Box(
                 Modifier
                     .size(138.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(M3MaterialTheme.colorScheme.surfaceContainerLow)
+                    .background(M3MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(16.dp))
                     .border(BorderStroke(0.8.dp, M3MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp)),
                 contentAlignment = Alignment.Center
             ) {
@@ -354,8 +352,7 @@ private fun TransferQrImage(address: String) {
         is QrRenderState.Ready -> {
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White)
+                    .background(Color.White, RoundedCornerShape(16.dp))
                     .border(BorderStroke(1.dp, M3MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
                     .padding(8.dp)
             ) {

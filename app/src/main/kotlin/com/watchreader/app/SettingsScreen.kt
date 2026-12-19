@@ -90,37 +90,33 @@ internal fun Settings(
         "山高月小，水落石出。清风徐来，水波不兴。预览 ${draftTextSize}sp · ${prefs.lineSpacing}x"
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Text(
-            "设置",
-            Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = metrics.topStatusHorizontalDp.dp,
-                    end = metrics.topStatusHorizontalDp.dp,
-                    top = 9.dp,
-                    bottom = 2.dp
-                ),
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.primary,
-            style = WearMaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-        )
-        CrownScalingList(
-            crown = crown,
-            hapticsEnabled = hapticsEnabled,
-            vibration = vibration,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            showEdgeFade = true,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(
-                start = listHorizontal,
-                end = listHorizontal,
-                top = 3.dp,
-                bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
-            ),
-            autoCentering = null
-        ) {
-            settingsSwitchItems(prefs, model)
+    CrownScalingList(
+        crown = crown,
+        hapticsEnabled = hapticsEnabled,
+        vibration = vibration,
+        modifier = Modifier.fillMaxSize(),
+        showEdgeFade = true,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(
+            start = listHorizontal,
+            end = listHorizontal,
+            top = (pad.calculateTopPadding() - 26.dp).coerceAtLeast(16.dp),
+            bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
+        ),
+        autoCentering = null
+    ) {
+        item(key = "pref-title") {
+            Text(
+                "设置",
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.primary,
+                style = WearMaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            )
+        }
+        settingsSwitchItems(prefs, model)
         item(key = "pref-size-label") {
             WatchSectionHeader("字号 ${draftTextSize}sp")
         }
@@ -138,8 +134,7 @@ internal fun Settings(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(16.dp))
                     .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -195,7 +190,6 @@ internal fun Settings(
                     tone = WatchActionTone.SURFACE
                 )
             }
-        }
         }
     }
 }

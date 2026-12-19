@@ -4,6 +4,7 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -107,6 +108,7 @@ fun ReaderApp(
     }
     val backTarget = ReaderNavigation.backTarget(page)
     val swipeOriginPage = page
+    var lastTransitionFromSwipe by remember { mutableStateOf(false) }
     val handleBack = {
         if (page == ReaderPage.READER && readerTools) {
             readerTools = false
@@ -118,13 +120,17 @@ fun ReaderApp(
             page = backTarget
         }
     }
-    BackHandler(backTarget != null && !overlayVisible, onBack = handleBack)
+    BackHandler(backTarget != null && !overlayVisible) {
+        lastTransitionFromSwipe = false
+        handleBack()
+    }
 
-    // 切出搜索页时立即取消后台扫描，避免空转耗电
+    // 切出搜索页时立即取消后台扫描，避免空转耗电；同时复位一次性侧滑返回标记。
     LaunchedEffect(page) {
         if (page != ReaderPage.SEARCH) {
             model.cancelSearch()
         }
+        lastTransitionFromSwipe = false
     }
 
     LaunchedEffect(page, selectedBookId, contentPage, stateLoaded, state.books, opened?.book?.id) {
@@ -197,7 +203,12 @@ fun ReaderApp(
                 .swipeBack(
                     enabled = backTarget != null && !overlayVisible,
                     navigationKey = page to readerTools,
-                    onBack = { if (page == swipeOriginPage) handleBack() }
+                    onBack = {
+                        if (page == swipeOriginPage) {
+                            lastTransitionFromSwipe = true
+                            handleBack()
+                        }
+                    }
                 )
         ) {
             WatchScaffold { pad ->
@@ -205,17 +216,27 @@ fun ReaderApp(
                     targetState = page,
                     transitionSpec = {
                         val forward = pageDepth(targetState) >= pageDepth(initialState)
-                        if (forward) {
-                            (fadeIn(tween(WatchMotion.DUR_FADE_IN)) +
-                                slideInHorizontally(tween(WatchMotion.DUR_PAGE_ENTER)) { it / 4 } +
-                                scaleIn(tween(WatchMotion.DUR_PAGE_ENTER), initialScale = 0.94f)) togetherWith
-                                (fadeOut(tween(WatchMotion.DUR_FADE_OUT)) +
-                                    scaleOut(tween(WatchMotion.DUR_FADE_OUT), targetScale = 0.95f))
-                        } else {
-                            (fadeIn(tween(WatchMotion.DUR_FADE_IN)) +
-                                scaleIn(tween(WatchMotion.DUR_PAGE_ENTER), initialScale = 0.94f)) togetherWith
-                                (fadeOut(tween(WatchMotion.DUR_FADE_OUT)) +
-                                    slideOutHorizontally(tween(WatchMotion.DUR_FADE_OUT)) { it / 3 })
+                        val fromSwipe = lastTransitionFromSwipe
+                        when {
+                            forward -> {
+                                (fadeIn(tween(WatchMotion.DUR_FADE_IN)) +
+                                    slideInHorizontally(tween(WatchMotion.DUR_PAGE_ENTER)) { it }) togetherWith
+                                    (fadeOut(tween(WatchMotion.DUR_FADE_OUT)) +
+                                        slideOutHorizontally(tween(WatchMotion.DUR_FADE_OUT)) { -it / 3 })
+                            }
+                            fromSwipe -> {
+                                // 手势已将旧页拖出右边缘，只让上一级页面从左侧柔和滑入，旧页直接退出。
+                                (fadeIn(tween(WatchMotion.DUR_FADE_IN)) +
+                                    slideInHorizontally(tween(WatchMotion.DUR_PAGE_ENTER)) { -it / 4 }) togetherWith
+                                    fadeOut(snap())
+                            }
+                            else -> {
+                                // 返回键/点击返回：上一级从左向右滑入，当前页向右滑出。
+                                (fadeIn(tween(WatchMotion.DUR_FADE_IN)) +
+                                    slideInHorizontally(tween(WatchMotion.DUR_PAGE_ENTER)) { -it / 3 }) togetherWith
+                                    (fadeOut(tween(WatchMotion.DUR_FADE_OUT)) +
+                                        slideOutHorizontally(tween(WatchMotion.DUR_FADE_OUT)) { it })
+                            }
                         }
                     },
                     label = "page-transition"
@@ -243,6 +264,7 @@ fun ReaderApp(
                             sortMode = state.preferences.sort,
                             state = shelfListState,
                             filter = shelfFilter,
+                            dailyGoalMinutes = state.preferences.dailyGoalMinutes,
                             onFilterChange = { shelfFilter = it },
                             onTogglePin = { model.togglePin(it.id) },
                             onToggleFinished = { model.toggleFinished(it.id) }
@@ -467,8 +489,7 @@ private fun OverlayCard(text: String) {
         text = text,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(18.dp))
             .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(18.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         style = WearMaterialTheme.typography.bodyMedium,

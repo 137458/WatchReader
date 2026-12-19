@@ -60,11 +60,11 @@ internal fun ReaderToolsOverlay(
     listHorizontal: Dp,
     chapterTitle: String,
     percent: Int,
-    immersive: Boolean,
+    statusMetaText: String = "",
     autoScrollActive: Boolean,
     onToggleAutoScroll: () -> Unit,
     onOpenSeek: () -> Unit,
-    onToggleImmersive: () -> Unit,
+    onAddBookmark: () -> Unit,
     onResume: () -> Unit,
     onJumpStart: () -> Unit,
     onJumpEnd: () -> Unit,
@@ -135,19 +135,34 @@ internal fun ReaderToolsOverlay(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(18.dp))
                     .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(18.dp))
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Text(
-                    chapterTitle,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = WearMaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
-                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        chapterTitle,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = WearMaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                    if (statusMetaText.isNotEmpty()) {
+                        Text(
+                            statusMetaText,
+                            modifier = Modifier.padding(start = 6.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = WearMaterialTheme.typography.labelSmall,
+                            maxLines = 1
+                        )
+                    }
+                }
                 LinearProgressIndicator(
                     progress = { (percent / 100f).coerceIn(0f, 1f) },
                     modifier = Modifier
@@ -182,6 +197,15 @@ internal fun ReaderToolsOverlay(
                 modifier = Modifier.fillMaxWidth(),
                 tone = WatchActionTone.PRIMARY,
                 icon = Icons.Default.PlayArrow
+            )
+        }
+        item(key = "tools-bookmark-quick") {
+            WatchActionButton(
+                label = "添加书签",
+                onClick = onAddBookmark,
+                modifier = Modifier.fillMaxWidth(),
+                tone = WatchActionTone.TONAL,
+                icon = Icons.Default.Star
             )
         }
         item(key = "tools-nav-1") {
@@ -257,22 +281,13 @@ internal fun ReaderToolsOverlay(
             }
         }
         item(key = "tools-toggles") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WatchActionButton(
-                    label = if (immersive) "沉浸·开" else "沉浸阅读",
-                    onClick = onToggleImmersive,
-                    modifier = Modifier.weight(1f),
-                    tone = if (immersive) WatchActionTone.TONAL else WatchActionTone.SURFACE,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                )
-                WatchActionButton(
-                    label = tapLabel,
-                    onClick = { model.updatePreferences { it.copy(tapMode = nextTap) } },
-                    modifier = Modifier.weight(1f),
-                    tone = WatchActionTone.SURFACE,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                )
-            }
+            WatchActionButton(
+                label = tapLabel,
+                onClick = { model.updatePreferences { it.copy(tapMode = nextTap) } },
+                modifier = Modifier.fillMaxWidth(),
+                tone = WatchActionTone.SURFACE,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+            )
         }
         item(key = "tools-brightness-autoadvance") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -296,10 +311,9 @@ internal fun ReaderToolsOverlay(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
                     .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
-                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                    .padding(horizontal = 5.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

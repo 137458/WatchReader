@@ -1,32 +1,32 @@
 package com.watchreader.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
-import com.watchreader.ui.WatchMotion
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -67,72 +67,65 @@ object SwipeBackPolicy {
     }
 }
 
+/**
+ * 左边缘右滑返回修饰符。
+ *
+ * 使用独立的 [Animatable] 驱动位移，避免切换动画规格导致的抽动回弹；
+ * 不在 `graphicsLayer` 外层叠加矩形黑底或突变圆角裁剪，避免圆屏上的双层边框。
+ * 滑出完成后先保持离屏状态再触发 [onBack]，待 [navigationKey] 变化时直接归零，
+ * 确保不会出现滑出后又弹回左侧的闪烁。
+ */
 fun Modifier.swipeBack(
     enabled: Boolean,
     navigationKey: Any? = enabled,
     onBack: () -> Unit
 ): Modifier = composed {
-    var widthPx by remember { mutableIntStateOf(0) }
-    var offsetPx by remember { mutableFloatStateOf(0f) }
-    var dragging by remember { mutableStateOf(false) }
-    var dismissing by remember { mutableStateOf(false) }
-    var completedBack by remember { mutableStateOf<(() -> Unit)?>(null) }
-    LaunchedEffect(enabled, navigationKey) {
-        dragging = false
-        dismissing = false
-        offsetPx = 0f
-        completedBack = null
-    }
-    val animatedOffset by animateFloatAsState(
-        targetValue = offsetPx,
-        animationSpec = when {
-            dragging -> snap()
-            dismissing -> tween(WatchMotion.DUR_FADE_OUT, easing = FastOutLinearInEasing)
-            else -> spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
-        },
-        label = "swipe-back",
-        finishedListener = { value ->
-            val callback = completedBack
-            if (dismissing && value >= widthPx && callback != null) {
-                dismissing = false
-                offsetPx = 0f
-                completedBack = null
-                callback()
-            }
-        }
-    )
+    val offsetX = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val currentOnBack by rememberUpdatedState(onBack)
+    var settledDismissKey by remember { mutableStateOf<Any?>(null) }
+    val isAwaitingExit = settledDismissKey != null && settledDismissKey == navigationKey
 
-    onSizeChanged { widthPx = it.width }
+    // 导航目标切换或禁用后立刻无动画归零，绝不使用弹簧动画把页面弹回左侧。
+    LaunchedEffect(enabled, navigationKey) {
+        settledDismissKey = null
+        offsetX.snapTo(0f)
+    }
+
+    graphicsLayer {
+        val currentWidth = size.width
+        val progress = SwipeBackPolicy.progress(offsetX.value, currentWidth)
+        translationX = offsetX.value
+        alpha = if (isAwaitingExit) 0f else (1f - 0.16f * progress).coerceIn(0f, 1f)
+    }
         .drawWithContent {
-            val progress = SwipeBackPolicy.progress(animatedOffset, widthPx.toFloat())
-            if (progress > 0.005f) {
-                drawRect(Color.Black.copy(alpha = 0.28f * (1f - progress)))
-            }
             drawContent()
-        }
-        .graphicsLayer {
-            val progress = SwipeBackPolicy.progress(animatedOffset, widthPx.toFloat())
-            val scale = 1f - 0.10f * progress
-            translationX = animatedOffset
-            scaleX = scale
-            scaleY = scale
-            alpha = 1f - 0.22f * progress
-            if (progress > 0.005f) {
-                clip = true
-                shape = RoundedCornerShape((progress * 120f).coerceAtLeast(28f).dp)
+            val progress = SwipeBackPolicy.progress(offsetX.value, size.width)
+            if (progress > 0.005f && !isAwaitingExit) {
+                val shadowWidth = 18.dp.toPx()
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Black.copy(alpha = 0.28f * (1f - progress)), Color.Transparent),
+                        startX = -shadowWidth,
+                        endX = 0f
+                    ),
+                    topLeft = Offset(-shadowWidth, 0f),
+                    size = Size(shadowWidth, size.height)
+                )
             }
         }
-        .pointerInput(enabled, navigationKey, widthPx) {
+        .pointerInput(enabled, navigationKey) {
             if (!enabled) return@pointerInput
             val minEdgePx = SwipeBackPolicy.MIN_EDGE_DP.dp.toPx()
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                val currentWidth = widthPx.toFloat()
+                val currentWidth = size.width.toFloat()
                 if (!SwipeBackPolicy.canStartFromEdge(down.position.x, currentWidth, minEdgePx)) {
                     return@awaitEachGesture
                 }
                 var totalX = 0f
                 var totalY = 0f
+                var dragOffset = 0f
                 var started = false
                 val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
                     val dx = change.position.x - down.position.x
@@ -147,16 +140,15 @@ fun Modifier.swipeBack(
                     ) {
                         change.consume()
                         started = true
-                        dragging = true
-                        dismissing = false
-                        offsetPx = over.coerceIn(0f, currentWidth)
                         totalX = dx
                         totalY = dy
-                        completedBack = onBack
+                        dragOffset = over.coerceIn(0f, currentWidth)
+                        scope.launch {
+                            offsetX.snapTo(dragOffset)
+                        }
                     }
                 }
                 if (drag == null || !started) {
-                    dragging = false
                     return@awaitEachGesture
                 }
                 var lastX = drag.position.x
@@ -168,17 +160,35 @@ fun Modifier.swipeBack(
                     lastY = change.position.y
                     totalX += deltaX
                     totalY += deltaY
-                    offsetPx = (offsetPx + deltaX).coerceIn(0f, currentWidth)
+                    dragOffset = (dragOffset + deltaX).coerceIn(0f, currentWidth)
+                    val target = dragOffset
+                    scope.launch {
+                        offsetX.snapTo(target)
+                    }
                     change.consume()
                 }
-                dragging = false
                 if (completed && SwipeBackPolicy.shouldDismiss(totalX, totalY, currentWidth)) {
-                    dismissing = true
-                    offsetPx = currentWidth
+                    scope.launch {
+                        offsetX.animateTo(
+                            targetValue = currentWidth,
+                            animationSpec = tween(
+                                durationMillis = WatchMotion.DUR_FADE_OUT,
+                                easing = FastOutLinearInEasing
+                            )
+                        )
+                        settledDismissKey = navigationKey
+                        currentOnBack()
+                    }
                 } else {
-                    dismissing = false
-                    completedBack = null
-                    offsetPx = 0f
+                    scope.launch {
+                        offsetX.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            )
+                        )
+                    }
                 }
             }
         }

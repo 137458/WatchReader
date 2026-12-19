@@ -30,7 +30,7 @@ object RoundLayout {
      */
     fun listHorizontalDp(widthDp: Float, heightDp: Float, round: Boolean = true): Float {
         if (!round) return 16f
-        return (insets(widthDp, heightDp, round).horizontal * 0.54f).coerceIn(12f, 18f)
+        return (insets(widthDp, heightDp, round).horizontal * 0.56f).coerceIn(14f, 18f)
     }
 
     /**

@@ -197,9 +197,9 @@ internal fun WatchCompactGridButton(
     Column(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(container)
+            .background(container, RoundedCornerShape(16.dp))
             .border(BorderStroke(1.dp, border), RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description }
             .padding(horizontal = 4.dp, vertical = 4.dp),
@@ -274,10 +274,10 @@ internal fun <T> WatchSegmentedSelector(
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
+                .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             options.forEach { (value, label) ->
@@ -342,8 +342,7 @@ private fun SegmentedCell(
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clip(shape)
-            .background(bg)
+            .background(bg, shape)
             .then(
                 if (border != Color.Transparent) {
                     Modifier.border(BorderStroke(if (isSelected) 1.2.dp else 0.8.dp, border), shape)
@@ -351,6 +350,7 @@ private fun SegmentedCell(
                     Modifier
                 }
             )
+            .clip(shape)
             .clickable(onClick = onClick)
             .semantics {
                 this.role = role

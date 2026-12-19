@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.AutoCenteringParams
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.ScalingLazyListAnchorType
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
@@ -43,6 +44,7 @@ fun CrownScalingList(
     showScrollIndicator: Boolean = true,
     showEdgeFade: Boolean = false,
     autoCentering: AutoCenteringParams? = AutoCenteringParams(itemIndex = 0),
+    anchorType: ScalingLazyListAnchorType = ScalingLazyListAnchorType.ItemCenter,
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(6.dp),
     state: ScalingLazyListState = rememberScalingLazyListState(),
     content: ScalingLazyListScope.() -> Unit
@@ -62,6 +64,7 @@ fun CrownScalingList(
             contentPadding = contentPadding,
             verticalArrangement = verticalArrangement,
             autoCentering = autoCentering,
+            anchorType = anchorType,
             rotaryScrollableBehavior = null,
             content = content
         )

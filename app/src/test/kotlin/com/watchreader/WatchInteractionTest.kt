@@ -257,11 +257,21 @@ class WatchInteractionTest {
                     )
                 }
 
-                compose.onNodeWithText("书签").assertIsDisplayed().performClick()
-                compose.onNodeWithText("已添书签").assertIsDisplayed()
-                compose.onNodeWithText("工具").assertIsDisplayed().performClick()
+                // 默认阅读态极简纯净，不常驻底部“书签/工具”按钮；长按正文才弹出工具栏。
+                assertTrue(compose.onAllNodesWithText("书签").fetchSemanticsNodes().isEmpty())
+                assertTrue(compose.onAllNodesWithText("工具").fetchSemanticsNodes().isEmpty())
+                compose.onNodeWithContentDescription("阅读正文，长按打开阅读工具")
+                    .assertIsDisplayed()
+                    .performTouchInput { longClick() }
+                compose.waitForIdle()
                 compose.onNodeWithText("阅读工具").assertIsDisplayed()
                 compose.onNodeWithText("继续阅读").assertIsDisplayed()
+                compose.onNodeWithText("添加书签").assertIsDisplayed().performClick()
+                compose.waitForIdle()
+                compose.onNodeWithText("已添书签").assertIsDisplayed()
+                compose.onNodeWithContentDescription("阅读正文，长按打开阅读工具")
+                    .performTouchInput { longClick() }
+                compose.waitForIdle()
                 compose.waitUntil { crown.subscriptionCount.value == 1 }
                 compose.runOnIdle { crown.tryEmit(10_000f) }
                 compose.waitUntil {
@@ -269,17 +279,13 @@ class WatchInteractionTest {
                 }
                 compose.onNodeWithText("A+").assertIsDisplayed()
                 compose.onNodeWithText("A-").assertIsDisplayed()
-                compose.runOnIdle { crown.tryEmit(10_000f) }
-                compose.waitUntil {
-                    compose.onAllNodesWithText("沉浸阅读").fetchSemanticsNodes().isNotEmpty()
-                }
-                compose.onNodeWithText("沉浸阅读").assertIsDisplayed().performClick()
                 compose.runOnIdle { crown.tryEmit(-10_000f) }
                 compose.waitUntil {
                     compose.onAllNodesWithText("继续阅读").fetchSemanticsNodes().isNotEmpty()
                 }
                 compose.onNodeWithText("继续阅读").performClick()
-                compose.onAllNodesWithText("书签").fetchSemanticsNodes().isEmpty()
+                compose.waitForIdle()
+                assertTrue(compose.onAllNodesWithText("阅读工具").fetchSemanticsNodes().isEmpty())
             } finally {
                 doc.close()
             }
@@ -368,12 +374,14 @@ class WatchInteractionTest {
             )
         }
 
-        compose.onNodeWithText("全部").assertIsDisplayed()
-        compose.onNodeWithText("未读完").assertIsDisplayed()
-        compose.onNodeWithText("已读完").assertIsDisplayed()
         compose.waitUntil { compose.onAllNodesWithText("置顶未读").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("置顶").assertIsDisplayed()
         compose.onNodeWithText("MD").assertIsDisplayed()
+        compose.waitUntil { crown.subscriptionCount.value == 1 }
+        scrollCrownUntilTextFound(crown, "全部")
+        compose.onNodeWithText("全部").assertIsDisplayed()
+        compose.onNodeWithText("未读完").assertIsDisplayed()
+        compose.onNodeWithText("已读完").assertIsDisplayed()
 
         compose.onNodeWithText("已读完").performClick()
         compose.waitForIdle()
@@ -382,6 +390,7 @@ class WatchInteractionTest {
         compose.onNodeWithText("已读书籍").assertIsDisplayed()
         assertTrue(compose.onAllNodesWithText("普通未读").fetchSemanticsNodes().isEmpty())
 
+        scrollCrownUntilTextFound(crown, "未读完")
         compose.onNodeWithText("未读完").performClick()
         compose.waitForIdle()
         assertEquals(ShelfFilter.UNFINISHED, currentFilter)
@@ -527,8 +536,9 @@ class WatchInteractionTest {
             "宋体",
             "极速",
             "30 分钟",
-            "今日已达标",
-            "今日 30 / 30 分 · 活跃 1/7 天"
+            "今日阅读",
+            "已达标",
+            "1/7天"
         ).forEach { expectedText ->
             scrollCrownUntilTextFound(crown, expectedText)
             compose.onNodeWithText(expectedText).assertIsDisplayed()

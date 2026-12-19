@@ -465,8 +465,7 @@ fun BookmarkScreen(
                         Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(M3MaterialTheme.colorScheme.surfaceContainer)
+                            .background(M3MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(16.dp))
                             .border(BorderStroke(1.dp, M3MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = Alignment.CenterStart

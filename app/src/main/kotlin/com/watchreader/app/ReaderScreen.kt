@@ -181,14 +181,11 @@ internal fun Reader(
     var windowStart by rememberSaveable(open.book.id) { mutableIntStateOf(ReaderWindow.startFor(initialOffset, documentLength)) }
     var offset by rememberSaveable(open.book.id) { mutableIntStateOf(initialOffset) }
     var pendingScrollOffset by remember(open.book.id) { mutableStateOf<Int?>(initialOffset) }
-    var immersive by rememberSaveable { mutableStateOf(false) }
     var autoScrollActive by remember(open.book.id) { mutableStateOf(false) }
     var autoAdvanceTriggered by remember(open.book.id) { mutableStateOf(false) }
     var showSeek by remember(open.book.id) { mutableStateOf(false) }
     var bookmarkPulseCount by remember { mutableIntStateOf(0) }
     var showBookmarkToast by remember { mutableStateOf(false) }
-    var lastActivityMs by remember { mutableLongStateOf(0L) }
-    var showImmersiveHint by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
 
     val projection = remember(windowStart, prefs.cleanTypography, prefs.enhancedClean, open.document) {
@@ -284,43 +281,19 @@ internal fun Reader(
         setShowTools(false)
     }
 
-    // 捕获手动拖拽手势以防自动滚屏撕裂并标记活跃避让
+    // 捕获手动拖拽手势以防自动滚屏撕裂
     LaunchedEffect(scroll.interactionSource) {
         scroll.interactionSource.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Start) {
-                lastActivityMs = System.currentTimeMillis()
-                if (latestAutoScrollActive) {
-                    autoScrollActive = false
-                    autoScrollEngine.onUserInteraction()
-                }
+            if (interaction is DragInteraction.Start && latestAutoScrollActive) {
+                autoScrollActive = false
+                autoScrollEngine.onUserInteraction()
             }
-        }
-    }
-
-    // 沉浸微光提示在滚动或操作结束后 1200ms 柔和重现
-    LaunchedEffect(immersive, autoScrollActive, lastActivityMs, scroll.isScrollInProgress) {
-        if (!immersive) {
-            showImmersiveHint = false
-            return@LaunchedEffect
-        }
-        if (autoScrollActive || scroll.isScrollInProgress) {
-            showImmersiveHint = false
-            return@LaunchedEffect
-        }
-        val remaining = 1200L - (System.currentTimeMillis() - lastActivityMs)
-        if (remaining > 0L) {
-            showImmersiveHint = false
-            delay(remaining)
-        }
-        if (!autoScrollActive && !scroll.isScrollInProgress) {
-            showImmersiveHint = true
         }
     }
 
     LaunchedEffect(open.book.id, crown, prefs.haptics, showTools, showSeek) {
         if (showTools || showSeek) return@LaunchedEffect
         CrownEventCollector.collect(crown) { pixels ->
-            lastActivityMs = System.currentTimeMillis()
             if (latestAutoScrollActive) {
                 autoScrollActive = false
                 autoScrollEngine.onUserInteraction()
@@ -479,7 +452,10 @@ internal fun Reader(
                 listHorizontal = roundMetrics.listHorizontalDp.dp,
                 chapterTitle = currentChapter.title.ifBlank { open.book.title },
                 percent = percent,
-                immersive = immersive,
+                statusMetaText = buildList {
+                    if (watchStatus.timeText.isNotEmpty()) add(watchStatus.timeText)
+                    watchStatus.batteryPercent?.let { add("${it}%") }
+                }.joinToString(" · "),
                 autoScrollActive = autoScrollActive,
                 onToggleAutoScroll = {
                     autoScrollActive = !autoScrollActive
@@ -489,7 +465,13 @@ internal fun Reader(
                     setShowTools(false)
                     showSeek = true
                 },
-                onToggleImmersive = { immersive = !immersive },
+                onAddBookmark = {
+                    val snippet = open.document.snippetAt(offset)
+                    model.addBookmark(open.book.id, offset, label = snippet)
+                    if (prefs.haptics) vibration.onFocusStep()
+                    bookmarkPulseCount++
+                    setShowTools(false)
+                },
                 onResume = { setShowTools(false) },
                 onJumpStart = { jumpTo(0) },
                 onJumpEnd = { jumpTo(documentLength) },
@@ -508,137 +490,29 @@ internal fun Reader(
                     val heightDp = maxHeight.value
                     val round = configuration.isScreenRound
                     val bodyHorizontal = RoundLayout.readingHorizontalDp(widthDp, heightDp, round).dp
-                    val topBarHorizontal = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 22f, round).dp
-                    val bottomBarHorizontal = RoundLayout.arcEdgeHorizontalDp(widthDp, heightDp, 34f, round).dp
 
-                    Column(Modifier.fillMaxSize()) {
-                        ReaderTopStatusBar(
-                            chapterTitle = currentChapter.title.ifBlank { open.book.title },
-                            percent = percent,
-                            watchStatus = watchStatus,
-                            autoScrollActive = autoScrollActive,
-                            onPauseAutoScroll = {
-                                autoScrollActive = false
-                                autoScrollEngine.stop()
-                            },
-                            horizontalPadding = topBarHorizontal
-                        )
-
-                        ReaderTextViewport(
-                            text = projection.text,
-                            prefs = prefs,
-                            family = family,
-                            scroll = scroll,
-                            immersive = immersive,
-                            autoScrollActive = autoScrollActive,
-                            onPauseAutoScroll = {
-                                autoScrollActive = false
-                                autoScrollEngine.onUserInteraction()
-                            },
-                            showImmersiveHint = showImmersiveHint,
-                            immersiveHintText = "${currentChapter.title.ifBlank { open.book.title }} · $percent%",
-                            bodyHorizontal = bodyHorizontal,
-                            showBookmarkToast = showBookmarkToast,
-                            scope = scope,
-                            onUserTurnPage = { lastActivityMs = System.currentTimeMillis() },
-                            onTextLayout = { textLayout = it },
-                            onOpenTools = { setShowTools(true) },
-                            modifier = Modifier.weight(1f).fillMaxWidth()
-                        )
-
-                        if (!immersive) {
-                            ReaderBottomActionBar(
-                                horizontalPadding = bottomBarHorizontal,
-                                onAddBookmark = {
-                                    val snippet = open.document.snippetAt(offset)
-                                    model.addBookmark(open.book.id, offset, label = snippet)
-                                    if (prefs.haptics) vibration.onFocusStep()
-                                    bookmarkPulseCount++
-                                },
-                                onOpenTools = { setShowTools(true) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReaderTopStatusBar(
-    chapterTitle: String,
-    percent: Int,
-    watchStatus: WatchStatusSnapshot,
-    autoScrollActive: Boolean,
-    onPauseAutoScroll: () -> Unit,
-    horizontalPadding: Dp
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = horizontalPadding, end = horizontalPadding, top = 12.dp, bottom = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                chapterTitle,
-                Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = WearMaterialTheme.typography.labelSmall
-            )
-            if (autoScrollActive) {
-                Text(
-                    "滚屏·点停",
-                    modifier = Modifier
-                        .padding(start = 4.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer)
-                        .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary), CircleShape)
-                        .clickable(role = Role.Button, onClick = onPauseAutoScroll)
-                        .padding(horizontal = 7.dp, vertical = 1.dp),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    style = WearMaterialTheme.typography.labelSmall,
-                    maxLines = 1
-                )
-            } else {
-                val metaText = buildList {
-                    if (watchStatus.timeText.isNotEmpty()) add(watchStatus.timeText)
-                    watchStatus.batteryPercent?.let { add("${it}%") }
-                }.joinToString("·")
-                if (metaText.isNotEmpty()) {
-                    Text(
-                        metaText,
-                        modifier = Modifier.padding(start = 4.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = WearMaterialTheme.typography.labelSmall,
-                        maxLines = 1
+                    ReaderTextViewport(
+                        text = projection.text,
+                        prefs = prefs,
+                        family = family,
+                        scroll = scroll,
+                        autoScrollActive = autoScrollActive,
+                        onPauseAutoScroll = {
+                            autoScrollActive = false
+                            autoScrollEngine.onUserInteraction()
+                        },
+                        bodyHorizontal = bodyHorizontal,
+                        showBookmarkToast = showBookmarkToast,
+                        scope = scope,
+                        onTextLayout = { textLayout = it },
+                        onOpenTools = {
+                            if (prefs.haptics) vibration.onFocusStep()
+                            setShowTools(true)
+                        },
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }
-            Text(
-                "$percent%",
-                modifier = Modifier.padding(start = 6.dp),
-                color = MaterialTheme.colorScheme.primary,
-                style = WearMaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-            )
-        }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(2.5.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth((percent / 100f).coerceIn(0f, 1f))
-                    .height(2.5.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
         }
     }
 }
@@ -649,15 +523,11 @@ private fun ReaderTextViewport(
     prefs: Preferences,
     family: FontFamily,
     scroll: ScrollState,
-    immersive: Boolean,
     autoScrollActive: Boolean,
     onPauseAutoScroll: () -> Unit,
-    showImmersiveHint: Boolean,
-    immersiveHintText: String,
     bodyHorizontal: Dp,
     showBookmarkToast: Boolean,
     scope: CoroutineScope,
-    onUserTurnPage: () -> Unit,
     onTextLayout: (TextLayoutResult) -> Unit,
     onOpenTools: () -> Unit,
     modifier: Modifier = Modifier
@@ -672,11 +542,9 @@ private fun ReaderTextViewport(
                 .fillMaxSize()
                 .padding(
                     start = bodyHorizontal,
-                    end = bodyHorizontal,
-                    top = 2.dp,
-                    bottom = if (immersive) 18.dp else 2.dp
+                    end = bodyHorizontal
                 )
-                .pointerInput(prefs.tapMode, immersive, autoScrollActive) {
+                .pointerInput(prefs.tapMode, autoScrollActive) {
                     detectTapGestures(
                         onLongPress = {
                             if (autoScrollActive) onPauseAutoScroll()
@@ -687,10 +555,6 @@ private fun ReaderTextViewport(
                                 onPauseAutoScroll()
                                 return@detectTapGestures
                             }
-                            if (immersive && point.y >= size.height * 0.78f) {
-                                onOpenTools()
-                                return@detectTapGestures
-                            }
                             val direction = ReaderTapInput.direction(
                                 prefs.tapMode,
                                 point.x,
@@ -699,7 +563,6 @@ private fun ReaderTextViewport(
                                 size.height.toFloat()
                             )
                             if (direction != 0) {
-                                onUserTurnPage()
                                 scope.launch {
                                     val step = (scroll.viewportSize * 0.86f).roundToInt().coerceAtLeast(1)
                                     val target = CrownInput.scrollTarget(
@@ -709,15 +572,13 @@ private fun ReaderTextViewport(
                                     )
                                     scroll.animateScrollTo(target, tween(WatchMotion.DUR_FADE_OUT))
                                 }
-                            } else if (immersive || prefs.tapMode == TapMode.OFF) {
-                                onOpenTools()
                             }
                         }
                     )
                 }
                 .semantics {
                     role = Role.Button
-                    contentDescription = if (autoScrollActive) "自动滚屏中，点按暂停" else "阅读正文"
+                    contentDescription = if (autoScrollActive) "自动滚屏中，点按暂停；长按打开阅读工具" else "阅读正文，长按打开阅读工具"
                 }
                 .verticalScroll(scroll)
         ) {
@@ -725,7 +586,7 @@ private fun ReaderTextViewport(
                 text,
                 Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = if (immersive) 34.dp else 22.dp),
+                    .padding(top = 24.dp, bottom = 36.dp),
                 onTextLayout = onTextLayout,
                 fontSize = prefs.textSize.sp,
                 lineHeight = (prefs.textSize * prefs.lineSpacing).sp,
@@ -741,40 +602,39 @@ private fun ReaderTextViewport(
             Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(14.dp)
-                .background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0.45f), Color.Transparent)))
+                .height(20.dp)
+                .background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0.5f), Color.Transparent)))
         )
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(18.dp)
+                .height(24.dp)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, bg.copy(alpha = 0.55f), bg)))
         )
+        // 挂载在全屏 Box 右侧，确保弧形滚动指示器圆心与物理表盘一致。
         ScrollIndicator(
             state = scroll,
             modifier = Modifier.align(Alignment.CenterEnd)
         )
         AnimatedVisibility(
-            visible = showImmersiveHint,
+            visible = autoScrollActive,
             enter = fadeIn(tween(WatchMotion.DUR_FADE_IN)),
             exit = fadeOut(tween(WatchMotion.DUR_FADE_OUT)),
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = bodyHorizontal + 16.dp, vertical = 8.dp)
+                .align(Alignment.TopCenter)
+                .padding(top = 12.dp)
         ) {
             Text(
-                immersiveHintText,
+                "滚屏中 · 点按暂停",
                 modifier = Modifier
-                    .alpha(0.78f)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(horizontal = 10.dp, vertical = 2.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                    .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary), CircleShape)
+                    .clickable(role = Role.Button, onClick = onPauseAutoScroll)
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
                 style = WearMaterialTheme.typography.labelSmall,
-                textAlign = TextAlign.Center
+                maxLines = 1
             )
         }
         AnimatedVisibility(
@@ -783,12 +643,11 @@ private fun ReaderTextViewport(
             exit = fadeOut(tween(WatchMotion.DUR_FADE_OUT)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 10.dp)
+                .padding(top = 14.dp)
         ) {
             Row(
                 Modifier
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
                     .border(BorderStroke(1.dp, MaterialTheme.colorScheme.primary), CircleShape)
                     .padding(horizontal = 12.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -807,41 +666,5 @@ private fun ReaderTextViewport(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ReaderBottomActionBar(
-    horizontalPadding: Dp,
-    onAddBookmark: () -> Unit,
-    onOpenTools: () -> Unit
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(
-                start = horizontalPadding,
-                end = horizontalPadding,
-                top = 2.dp,
-                bottom = 10.dp
-            ),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        WatchActionButton(
-            label = "书签",
-            onClick = onAddBookmark,
-            modifier = Modifier.weight(1f),
-            tone = WatchActionTone.SURFACE,
-            icon = Icons.Default.Star,
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-        )
-        WatchActionButton(
-            label = "工具",
-            onClick = onOpenTools,
-            modifier = Modifier.weight(1f),
-            tone = WatchActionTone.TONAL,
-            icon = Icons.Default.Menu,
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-        )
     }
 }

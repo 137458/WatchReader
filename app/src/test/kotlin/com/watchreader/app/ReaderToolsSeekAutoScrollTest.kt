@@ -11,10 +11,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.watchreader.core.Book
 import com.watchreader.core.DisplayMode
@@ -106,8 +108,8 @@ class ReaderToolsSeekAutoScrollTest {
         }
         compose.waitForIdle()
 
-        // 打开工具，进入快速寻道并步进到下一章，点击取消应保持位置不变
-        compose.onNodeWithText("工具").assertIsDisplayed().performClick()
+        // 长按正文打开工具，进入快速寻道并步进到下一章，点击取消应保持位置不变
+        compose.onNodeWithContentDescription("阅读正文，长按打开阅读工具").assertIsDisplayed().performTouchInput { longClick() }
         scrollToolsUntilDisplayed(crown, "快速寻道")
         compose.onNodeWithText("快速寻道").performClick()
         compose.mainClock.advanceTimeBy(350)
@@ -121,8 +123,8 @@ class ReaderToolsSeekAutoScrollTest {
         compose.waitForIdle()
         assertEquals(0, currentPos)
 
-        // 再次打开寻道，通过表冠滚动并步进到下一章后确认跳转
-        compose.onNodeWithText("工具").assertIsDisplayed().performClick()
+        // 再次长按打开寻道，通过表冠滚动并步进到下一章后确认跳转
+        compose.onNodeWithContentDescription("阅读正文，长按打开阅读工具").assertIsDisplayed().performTouchInput { longClick() }
         scrollToolsUntilDisplayed(crown, "快速寻道")
         compose.onNodeWithText("快速寻道").performClick()
         compose.mainClock.advanceTimeBy(350)
@@ -136,8 +138,8 @@ class ReaderToolsSeekAutoScrollTest {
 
         assertTrue("确认寻道跳转后偏移量应前进到第二章区域: $currentPos", currentPos > 0)
 
-        // 打开工具触发书内搜索
-        compose.onNodeWithText("工具").assertIsDisplayed().performClick()
+        // 长按打开工具触发书内搜索
+        compose.onNodeWithContentDescription("阅读正文，长按打开阅读工具").assertIsDisplayed().performTouchInput { longClick() }
         scrollToolsUntilDisplayed(crown, "书内搜索")
         compose.onNodeWithText("书内搜索").performClick()
         assertEquals(1, searchTriggered)
@@ -171,53 +173,53 @@ class ReaderToolsSeekAutoScrollTest {
         }
         compose.waitForIdle()
 
-        compose.onNodeWithText("工具").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("阅读正文，长按打开阅读工具").assertIsDisplayed().performTouchInput { longClick() }
         scrollToolsUntilDisplayed(crown, "自动滚屏")
 
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithText("自动滚屏").assertIsDisplayed().performClick()
-            repeat(18) {
+            repeat(28) {
                 compose.mainClock.advanceTimeByFrame()
                 ShadowLooper.idleMainLooper()
             }
 
-            compose.onNodeWithText("滚屏·点停").assertIsDisplayed()
-            compose.onNodeWithContentDescription("自动滚屏中，点按暂停").performClick()
-            repeat(4) {
+            compose.onNodeWithText("滚屏中 · 点按暂停").assertIsDisplayed()
+            compose.onNodeWithContentDescription("自动滚屏中，点按暂停；长按打开阅读工具").performClick()
+            repeat(18) {
                 compose.mainClock.advanceTimeByFrame()
                 ShadowLooper.idleMainLooper()
             }
-            assertTrue(compose.onAllNodesWithText("滚屏·点停").fetchSemanticsNodes().isEmpty())
+            assertTrue(compose.onAllNodesWithText("滚屏中 · 点按暂停").fetchSemanticsNodes().isEmpty())
         } finally {
             compose.mainClock.autoAdvance = true
         }
         compose.waitForIdle()
 
         // 重新开启后切后台应自动停表
-        compose.onNodeWithText("工具").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("阅读正文，长按打开阅读工具").assertIsDisplayed().performTouchInput { longClick() }
         scrollToolsUntilDisplayed(crown, "自动滚屏")
 
         compose.mainClock.autoAdvance = false
         try {
             compose.onNodeWithText("自动滚屏").assertIsDisplayed().performClick()
+            repeat(28) {
+                compose.mainClock.advanceTimeByFrame()
+                ShadowLooper.idleMainLooper()
+            }
+            compose.onNodeWithText("滚屏中 · 点按暂停").assertIsDisplayed()
+
+            activity.pause()
             repeat(18) {
                 compose.mainClock.advanceTimeByFrame()
                 ShadowLooper.idleMainLooper()
             }
-            compose.onNodeWithText("滚屏·点停").assertIsDisplayed()
-
-            activity.pause()
-            repeat(4) {
-                compose.mainClock.advanceTimeByFrame()
-                ShadowLooper.idleMainLooper()
-            }
             activity.resume()
-            repeat(4) {
+            repeat(18) {
                 compose.mainClock.advanceTimeByFrame()
                 ShadowLooper.idleMainLooper()
             }
-            assertTrue("切后台 ON_PAUSE 时自动滚屏必须立即停表省电", compose.onAllNodesWithText("滚屏·点停").fetchSemanticsNodes().isEmpty())
+            assertTrue("切后台 ON_PAUSE 时自动滚屏必须立即停表省电", compose.onAllNodesWithText("滚屏中 · 点按暂停").fetchSemanticsNodes().isEmpty())
         } finally {
             compose.mainClock.autoAdvance = true
         }

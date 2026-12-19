@@ -399,9 +399,9 @@ private fun RsvpStage(
         modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalDp.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(M3MaterialTheme.colorScheme.surfaceContainer)
+            .background(M3MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(22.dp))
             .border(BorderStroke(1.dp, stageBorderColor), RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(22.dp))
             .pointerInput(stepThresholdPx, edgeGuardPx) {
                 var startedInEdge = false
                 var totalDrag = 0f
