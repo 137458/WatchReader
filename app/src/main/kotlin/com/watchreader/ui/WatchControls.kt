@@ -11,14 +11,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -39,12 +36,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Button as WearButton
 import androidx.wear.compose.material3.ButtonDefaults as WearButtonDefaults
+import androidx.wear.compose.material3.EdgeButton
+import androidx.wear.compose.material3.EdgeButtonSize
 import androidx.wear.compose.material3.FilledTonalButton as WearFilledTonalButton
 import androidx.wear.compose.material3.LocalContentColor
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.OutlinedButton as WearOutlinedButton
 import androidx.wear.compose.material3.SliderColors
 import androidx.wear.compose.material3.SliderDefaults
+import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 
 internal enum class WatchActionTone {
@@ -56,8 +56,8 @@ internal enum class WatchActionTone {
 }
 
 /**
- * 腕表统一居中胶囊操作按钮：强制水平/垂直居中并保证最小 48dp 触控尺寸与 Button 语义，
- * 修正 Wear Compose 默认按钮文本左对齐偏置的问题。
+ * 腕表 Wear M3 统一胶囊操作按钮：
+ * 去除多余硬边框，仅通过 OLED 柔和容器阶梯区分操作权重，保证最小 48dp 触控高度。
  */
 @Composable
 internal fun WatchActionButton(
@@ -69,7 +69,8 @@ internal fun WatchActionButton(
     enabled: Boolean = true,
     shape: Shape = CircleShape,
     maxLines: Int = 1,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+    transformation: SurfaceTransformation? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
 ) {
     val buttonModifier = modifier
         .heightIn(min = 48.dp)
@@ -85,7 +86,7 @@ internal fun WatchActionButton(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(16.dp),
                         tint = LocalContentColor.current
                     )
                 }
@@ -106,6 +107,7 @@ internal fun WatchActionButton(
             modifier = buttonModifier,
             enabled = enabled,
             shape = shape,
+            transformation = transformation,
             colors = WearButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -118,11 +120,11 @@ internal fun WatchActionButton(
             modifier = buttonModifier,
             enabled = enabled,
             shape = shape,
+            transformation = transformation,
             colors = WearButtonDefaults.filledTonalButtonColors(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
             ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
             contentPadding = contentPadding,
             content = { content() }
         )
@@ -131,11 +133,11 @@ internal fun WatchActionButton(
             modifier = buttonModifier,
             enabled = enabled,
             shape = shape,
+            transformation = transformation,
             colors = WearButtonDefaults.filledTonalButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 contentColor = MaterialTheme.colorScheme.onSurface
             ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             contentPadding = contentPadding,
             content = { content() }
         )
@@ -144,10 +146,11 @@ internal fun WatchActionButton(
             modifier = buttonModifier,
             enabled = enabled,
             shape = shape,
+            transformation = transformation,
             colors = WearButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.onSurface
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
             ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
             contentPadding = contentPadding,
             content = { content() }
         )
@@ -156,11 +159,11 @@ internal fun WatchActionButton(
             modifier = buttonModifier,
             enabled = enabled,
             shape = shape,
+            transformation = transformation,
             colors = WearButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer
             ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
             contentPadding = contentPadding,
             content = { content() }
         )
@@ -168,7 +171,66 @@ internal fun WatchActionButton(
 }
 
 /**
- * 腕表紧凑图标+短标签网格按键（用于书架快捷栏与阅读工具 2×2 导航面板）。
+ * 贴合圆屏底弧的原生 Wear M3 EdgeButton 封装，彻底杜绝底栏按钮左右边角被裁切。
+ */
+@Composable
+internal fun WatchEdgeButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tone: WatchActionTone = WatchActionTone.PRIMARY,
+    icon: ImageVector? = null,
+    enabled: Boolean = true
+) {
+    val colors = when (tone) {
+        WatchActionTone.PRIMARY -> WearButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        )
+        WatchActionTone.TONAL -> WearButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+        )
+        WatchActionTone.DESTRUCTIVE -> WearButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer
+        )
+        else -> WearButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
+    }
+    EdgeButton(
+        onClick = onClick,
+        modifier = modifier.semantics { role = Role.Button },
+        buttonSize = EdgeButtonSize.Small,
+        enabled = enabled,
+        colors = colors
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = LocalContentColor.current
+                )
+            }
+            Text(
+                text = label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = WearMaterialTheme.typography.labelLarge
+            )
+        }
+    }
+}
+
+/**
+ * 腕表紧凑图标+短标签网格按键（无杂乱硬边框，靠容器色阶区分普通态与激活态）。
  */
 @Composable
 internal fun WatchCompactGridButton(
@@ -182,35 +244,34 @@ internal fun WatchCompactGridButton(
     val container = if (highlighted) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        MaterialTheme.colorScheme.surfaceContainer
     }
     val content = if (highlighted) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    val border = if (highlighted) {
+    val iconTint = if (highlighted) {
         MaterialTheme.colorScheme.primary
     } else {
-        MaterialTheme.colorScheme.outlineVariant
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
     Column(
         modifier = modifier
-            .heightIn(min = 48.dp)
-            .background(container, RoundedCornerShape(16.dp))
-            .border(BorderStroke(1.dp, border), RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
+            .heightIn(min = 50.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(container)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description }
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(horizontal = 6.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary
+            modifier = Modifier.size(18.dp),
+            tint = iconTint
         )
         Text(
             text = label,
@@ -224,42 +285,50 @@ internal fun WatchCompactGridButton(
 }
 
 /**
- * 腕表圆屏居中分段标题：两侧细线收束视线，避免左挂式标题在圆形边界显得歪斜。
+ * 腕表圆屏紧凑页面标题：居中排布，避免默认 ListHeader 48dp+24dp 占位挤压首屏内容。
+ */
+@Composable
+internal fun WatchPageTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary
+) {
+    Text(
+        text = title,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp),
+        color = color,
+        style = WearMaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+/**
+ * 腕表圆屏极简居中分组小标题：无横线干扰，干净克制。
  */
 @Composable
 internal fun WatchSectionHeader(
     title: String,
     modifier: Modifier = Modifier,
-    accentColor: Color = MaterialTheme.colorScheme.primary
+    accentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
-    Row(
+    Text(
+        text = title,
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            thickness = 0.8.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
-        Text(
-            text = title,
-            color = accentColor,
-            style = WearMaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            maxLines = 1
-        )
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            thickness = 0.8.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
-    }
+            .padding(top = 8.dp, bottom = 2.dp),
+        color = accentColor,
+        style = WearMaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        textAlign = TextAlign.Center,
+        maxLines = 1
+    )
 }
 
 /**
- * 一体式分段胶囊选择器：最多 3 项时使用单行胶囊底槽，4 项及以上自动布局为 2 列紧凑圆角网格。
+ * 一体式无边框分段胶囊选择器：最多 3 项使用单行胶囊底槽，4 项及以上自动布局为 2 列大圆角网格。
  */
 @Composable
 internal fun <T> WatchSegmentedSelector(
@@ -274,8 +343,8 @@ internal fun <T> WatchSegmentedSelector(
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
-                .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -311,9 +380,8 @@ internal fun <T> WatchSegmentedSelector(
                             role = itemRole,
                             onClick = { onSelect(value) },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(16.dp),
-                            unselectedContainer = MaterialTheme.colorScheme.surfaceContainer,
-                            unselectedBorder = MaterialTheme.colorScheme.outlineVariant
+                            shape = RoundedCornerShape(18.dp),
+                            unselectedContainer = MaterialTheme.colorScheme.surfaceContainer
                         )
                     }
                     if (rowItems.size == 1) {
@@ -333,24 +401,15 @@ private fun SegmentedCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     shape: Shape = CircleShape,
-    unselectedContainer: Color = Color.Transparent,
-    unselectedBorder: Color = Color.Transparent
+    unselectedContainer: Color = Color.Transparent
 ) {
     val bg = if (isSelected) MaterialTheme.colorScheme.primaryContainer else unselectedContainer
     val fg = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-    val border = if (isSelected) MaterialTheme.colorScheme.primary else unselectedBorder
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .background(bg, shape)
-            .then(
-                if (border != Color.Transparent) {
-                    Modifier.border(BorderStroke(if (isSelected) 1.2.dp else 0.8.dp, border), shape)
-                } else {
-                    Modifier
-                }
-            )
             .clip(shape)
+            .background(bg)
             .clickable(onClick = onClick)
             .semantics {
                 this.role = role

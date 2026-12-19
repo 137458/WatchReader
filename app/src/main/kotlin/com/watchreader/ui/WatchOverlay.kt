@@ -23,17 +23,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
+import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.Text
 import com.watchreader.device.GearVibration
 import kotlinx.coroutines.flow.MutableSharedFlow
-import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 
 @Composable
 fun WatchOverlay(
@@ -42,48 +42,54 @@ fun WatchOverlay(
     hapticsEnabled: Boolean,
     vibration: GearVibration,
     onDismiss: (() -> Unit)? = null,
-    accentColor: Color? = null,
+    accentColor: Color = Color.Unspecified,
     icon: ImageVector? = null,
     content: ScalingLazyListScope.() -> Unit
 ) {
-    val currentDismiss by rememberUpdatedState(onDismiss)
     val metrics = rememberRoundMetrics()
-    val horizontalPad = metrics.listHorizontalDp.dp
-    val titleColor = accentColor ?: MaterialTheme.colorScheme.primary
-    BackHandler { currentDismiss?.invoke() }
-    Box(
-        Modifier.fillMaxSize()
-            .semantics {
-                paneTitle = title
-                isTraversalGroup = true
-            }
-            .background(MaterialTheme.colorScheme.background)
-            .swipeBack(
-                enabled = onDismiss != null,
-                navigationKey = title,
-                onBack = { currentDismiss?.invoke() }
-            )
-            .pointerInput(Unit) { detectTapGestures(onTap = {}) }
-    ) {
-        WatchScaffold { pad ->
+    val horizontalPad = if (metrics.isRound) {
+        (metrics.widthDp * 0.08f).coerceIn(16f, 22f).dp
+    } else {
+        16.dp
+    }
+    val topPad = if (metrics.isRound) (metrics.heightDp * 0.16f).coerceIn(32f, 44f).dp else 20.dp
+    val bottomPad = if (metrics.isRound) (metrics.heightDp * 0.22f).coerceIn(44f, 58f).dp else 24.dp
+    val titleColor = if (accentColor == Color.Unspecified) MaterialTheme.colorScheme.primary else accentColor
+    val currentDismiss by rememberUpdatedState(onDismiss)
+
+    if (onDismiss != null) {
+        BackHandler { currentDismiss?.invoke() }
+    }
+
+    val overlayContent: @Composable () -> Unit = {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f))
+                .pointerInput(Unit) { detectTapGestures { } }
+                .semantics { paneTitle = title }
+        ) {
+            val state = rememberScalingLazyListState(initialCenterItemIndex = 0)
             CrownScalingList(
                 crown = crown,
                 hapticsEnabled = hapticsEnabled,
                 vibration = vibration,
                 modifier = Modifier.fillMaxSize(),
                 showEdgeFade = true,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(
                     start = horizontalPad,
                     end = horizontalPad,
-                    top = (pad.calculateTopPadding() - 14.dp).coerceAtLeast(22.dp),
-                    bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(26.dp)
-                )
+                    top = topPad,
+                    bottom = bottomPad
+                ),
+                state = state
             ) {
                 item(key = "overlay-title") {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -113,5 +119,20 @@ fun WatchOverlay(
                 content()
             }
         }
+    }
+
+    if (onDismiss != null) {
+        WatchSwipeToDismiss(
+            userSwipeEnabled = true,
+            backgroundKey = "overlay-bg-$title",
+            contentKey = "overlay-fg-$title",
+            onDismissed = { currentDismiss?.invoke() }
+        ) { isBackground ->
+            if (!isBackground) {
+                overlayContent()
+            }
+        }
+    } else {
+        overlayContent()
     }
 }

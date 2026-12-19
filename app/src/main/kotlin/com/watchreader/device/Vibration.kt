@@ -34,4 +34,8 @@ class GearVibration(
         ticks.reset()
         playFocusTick()
     }
+
+    fun reset() {
+        ticks.reset()
+    }
 }

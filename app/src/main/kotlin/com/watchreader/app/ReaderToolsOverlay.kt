@@ -1,13 +1,10 @@
 package com.watchreader.app
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -25,10 +22,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.lazy.AutoCenteringParams
+import androidx.wear.compose.foundation.lazy.ScalingLazyListAnchorType
+import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.Text
 import com.watchreader.core.DisplayMode
@@ -36,10 +35,11 @@ import com.watchreader.core.Preferences
 import com.watchreader.core.TapMode
 import com.watchreader.core.TextAlignMode
 import com.watchreader.device.GearVibration
-import com.watchreader.ui.CrownScalingList
 import com.watchreader.ui.WatchActionButton
 import com.watchreader.ui.WatchActionTone
 import com.watchreader.ui.WatchCompactGridButton
+import com.watchreader.ui.WatchListScreen
+import com.watchreader.ui.WatchPageTitle
 import com.watchreader.ui.WatchSectionHeader
 import kotlinx.coroutines.flow.MutableSharedFlow
 
@@ -47,7 +47,9 @@ private val AUTO_SCROLL_SPEED_STEPS = listOf(24, 36, 54, 78)
 private val BRIGHTNESS_STEPS = listOf(0, 20, 45, 75, 100)
 
 /**
- * 阅读页工具面板：聚合目录、书签、闪读、书内搜索、自动滚屏、快速寻道与实时排版控制。
+ * 重设计后的 Wear M3 阅读工具面板：
+ * - 首屏直出标题、章节进度与「继续阅读」主动作，误长按一秒返回；
+ * - 无多余硬边框，2×2 清晰功能宫格 + 实时排版控制，支持表冠惯性滚动。
  */
 @Composable
 internal fun ReaderToolsOverlay(
@@ -107,38 +109,42 @@ internal fun ReaderToolsOverlay(
     val nextBrightness = BRIGHTNESS_STEPS.firstOrNull { it > prefs.brightness }
         ?: BRIGHTNESS_STEPS.first()
 
-    CrownScalingList(
+    WatchListScreen(
         crown = crown,
         hapticsEnabled = prefs.haptics,
         vibration = vibration,
-        modifier = Modifier.fillMaxSize(),
-        showEdgeFade = true,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-        autoCentering = null,
-        contentPadding = PaddingValues(
-            start = listHorizontal,
-            end = listHorizontal,
-            top = (pad.calculateTopPadding() - 22.dp).coerceAtLeast(18.dp),
-            bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
-        )
+        showTimeText = false,
+        itemSpacing = 6.dp
     ) {
         item(key = "tools-title") {
-            Text(
-                "阅读工具",
-                Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.primary,
-                style = WearMaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+            WatchPageTitle("阅读工具")
+        }
+        item(key = "tools-resume") {
+            WatchActionButton(
+                label = "继续阅读",
+                onClick = onResume,
+                modifier = Modifier.fillMaxWidth(),
+                tone = WatchActionTone.PRIMARY,
+                icon = Icons.Default.PlayArrow
+            )
+        }
+        item(key = "tools-bookmark-quick") {
+            WatchActionButton(
+                label = "添加书签",
+                onClick = onAddBookmark,
+                modifier = Modifier.fillMaxWidth(),
+                tone = WatchActionTone.TONAL,
+                icon = Icons.Default.Star
             )
         }
         item(key = "tools-chapter") {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(18.dp))
-                    .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(18.dp))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -190,32 +196,14 @@ internal fun ReaderToolsOverlay(
                 }
             }
         }
-        item(key = "tools-resume") {
-            WatchActionButton(
-                label = "继续阅读",
-                onClick = onResume,
-                modifier = Modifier.fillMaxWidth(),
-                tone = WatchActionTone.PRIMARY,
-                icon = Icons.Default.PlayArrow
-            )
-        }
-        item(key = "tools-bookmark-quick") {
-            WatchActionButton(
-                label = "添加书签",
-                onClick = onAddBookmark,
-                modifier = Modifier.fillMaxWidth(),
-                tone = WatchActionTone.TONAL,
-                icon = Icons.Default.Star
-            )
-        }
         item(key = "tools-nav-1") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WatchCompactGridButton("目录", Icons.Default.Menu, chapters, Modifier.weight(1f))
                 WatchCompactGridButton("书签", Icons.Default.Star, bookmarks, Modifier.weight(1f))
             }
         }
         item(key = "tools-nav-2") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WatchCompactGridButton("闪读", Icons.Default.PlayArrow, rsvp, Modifier.weight(1f))
                 WatchCompactGridButton("书内搜索", Icons.Default.Search, searchInBook, Modifier.weight(1f))
             }
@@ -311,9 +299,9 @@ internal fun ReaderToolsOverlay(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
-                    .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
-                    .padding(horizontal = 5.dp, vertical = 4.dp),
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -347,14 +335,14 @@ internal fun ReaderToolsOverlay(
                     label = "回到开头",
                     onClick = onJumpStart,
                     modifier = Modifier.weight(1f),
-                    tone = WatchActionTone.OUTLINED,
+                    tone = WatchActionTone.SURFACE,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                 )
                 WatchActionButton(
                     label = "跳到末尾",
                     onClick = onJumpEnd,
                     modifier = Modifier.weight(1f),
-                    tone = WatchActionTone.OUTLINED,
+                    tone = WatchActionTone.SURFACE,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                 )
             }

@@ -1,13 +1,10 @@
 package com.watchreader.app
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,7 +25,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.wear.compose.foundation.lazy.AutoCenteringParams
+import androidx.wear.compose.foundation.lazy.ScalingLazyListAnchorType
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
+import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.Slider as WearSlider
 import androidx.wear.compose.material3.SwitchButton as WearSwitchButton
@@ -42,12 +42,13 @@ import com.watchreader.core.SortMode
 import com.watchreader.core.TapMode
 import com.watchreader.core.TextAlignMode
 import com.watchreader.device.GearVibration
-import com.watchreader.ui.CrownScalingList
 import com.watchreader.ui.WatchActionButton
 import com.watchreader.ui.WatchActionTone
+import com.watchreader.ui.WatchListScreen
+import com.watchreader.ui.WatchPageTitle
 import com.watchreader.ui.WatchSectionHeader
 import com.watchreader.ui.WatchSegmentedSelector
-import com.watchreader.ui.rememberRoundMetrics
+import com.watchreader.ui.watchEdgeSwipeToDismiss
 import com.watchreader.ui.watchSliderColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -55,8 +56,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * 阅读设置页：顶部随表冠一体滚屏，以分段胶囊控件高密度展示主题、字体、排版、
- * 自动滚速、阅读目标与近 7 日阅读统计。
+ * 重设计后的 Wear M3 阅读设置页：
+ * - 采用 [WatchListScreen]（ScreenScaffold + ScalingLazyColumn + CrownScrollPhysics）避免圆屏裁切；
+ * - 完整承接近 7 日阅读统计柱状图、实时排版预览与备份恢复。
  */
 @Composable
 internal fun Settings(
@@ -70,8 +72,6 @@ internal fun Settings(
     restore: () -> Unit,
     days: List<DailyReading> = emptyList()
 ) {
-    val metrics = rememberRoundMetrics()
-    val listHorizontal = metrics.listHorizontalDp.dp
     val currentDay = rememberCurrentDay()
     val weeklySummary = remember(days, currentDay, prefs.dailyGoalMinutes) {
         ReadingLedger.recentSummary(days, currentDay, 7, dailyGoalMinutes = prefs.dailyGoalMinutes)
@@ -90,31 +90,14 @@ internal fun Settings(
         "山高月小，水落石出。清风徐来，水波不兴。预览 ${draftTextSize}sp · ${prefs.lineSpacing}x"
     }
 
-    CrownScalingList(
+    WatchListScreen(
         crown = crown,
         hapticsEnabled = hapticsEnabled,
         vibration = vibration,
-        modifier = Modifier.fillMaxSize(),
-        showEdgeFade = true,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        contentPadding = PaddingValues(
-            start = listHorizontal,
-            end = listHorizontal,
-            top = (pad.calculateTopPadding() - 26.dp).coerceAtLeast(16.dp),
-            bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
-        ),
-        autoCentering = null
+        itemSpacing = 6.dp
     ) {
         item(key = "pref-title") {
-            Text(
-                "设置",
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 2.dp),
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.primary,
-                style = WearMaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-            )
+            WatchPageTitle("设置")
         }
         settingsSwitchItems(prefs, model)
         item(key = "pref-size-label") {
@@ -127,17 +110,19 @@ internal fun Settings(
                 valueRange = 12f..26f,
                 steps = 13,
                 colors = watchSliderColors(),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .watchEdgeSwipeToDismiss()
             )
         }
         item(key = "pref-typography-preview") {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(16.dp))
-                    .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Row(
                     Modifier.fillMaxWidth(),

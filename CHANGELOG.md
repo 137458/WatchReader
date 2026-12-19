@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- Add unified crown scrolling physics engine (`CrownScrollPhysics` / `CrownInertiaTracker`) with velocity estimation, exponential decay fling, frame-aligned haptic feedback, and instant abort on reverse rotation or touch.
+- Add paragraph-chunked lazy reader projection (`ReaderParagraphs`) so `ReaderScreen` renders visible paragraphs on demand inside `LazyColumn` with native touch fling inertia and zero per-frame top-level recomposition.
+- Add Wear Compose Material 3 `WatchListScreen` (`AppScaffold` + `ScreenScaffold` + curved `TimeText` + `WatchEdgeButton` + `WatchPageTitle`) and native two-layer `WatchSwipeToDismiss` (`SwipeToDismissBox` + `watchEdgeSwipeToDismiss`).
 - Add in-app brightness override (`Preferences.brightness`, system / 20% / 45% / 75% / 100%) with `StateCodec` / `BackupValidator` compatibility, window lifecycle restoration, and Settings/ReaderTools controls.
 - Wire `Preferences.autoAdvance` as a once-per-open auto-scroll trigger in `ReaderScreen` with toggles in Settings and ReaderTools.
 - Add bookmark note editing/clearing overlay in `BookmarkScreen` (`ReaderViewModel.updateBookmarkNote`), first-crossing daily reading goal haptic celebration (`ReadingLedger.crossedDailyGoal` + `ReaderViewModel.goalReachedEvents`), the 4th line-spacing tier (`1.85f`), RSVP horizontal swipe `±5` word stepping (`Rsvp.stepIndex`), and a collapsible title/author quick filter on `ShelfScreen` (`BookSorting.sort(..., query)`).
@@ -20,6 +23,9 @@
 - Add `searching` state and title/author matching to cross-book search, debounced slider persistence and a 7-day reading summary card in Settings, and top-level quick actions and midnight day-refresh on the Shelf.
 
 ### Improved
+- Redesign the entire watch UI around OLED pure-black charcoal containers and restrained blue accents (`Theme.kt`, `WatchControls.kt`), removing noisy 1dp borders and aligning round-screen safe insets across Shelf, Reader, ReaderTools, ReaderSeek, Chapters, Bookmarks, Search, Settings, LAN Transfer, RSVP, and overlays to prevent edge clipping.
+- Eliminate Shelf scroll jank by removing per-card `SwipeToReveal` and `IntrinsicSize.Min` double-measurement on `ShelfBookCard` and `ChapterScreen`, collapsing the Shelf reading overview into a lightweight single-line digest (keeping the full 7-day chart in Settings), and fixing the permanently highlighted Transfer button so all 4 quick actions share a uniform neutral style.
+- Replace custom black-scrim `Modifier.swipeBack` navigation in `ReaderApp` with Wear Compose native `SwipeToDismissBox` so right-swiping scales the foreground screen and reveals the real previous screen beneath with fling dismissal and edge-swipe protection on sliders/RSVP.
 - Redesign populated `ShelfScreen` around large hero/standard book cards (`BookCard`) with visible reading progress, chapter/character/bookmark metrics, author line, and an inline `WeeklyReadingCard` overview showing today's minutes, daily goal bar, weekly/active/finished tiles, and 7-day bars; replace the cramped 4-column toolbar with 2x2 action buttons and anchor the shelf list at `ItemStart`.
 - Simplify `ReaderScreen` to a pure full-screen reading viewport with no persistent top/bottom chrome or hint pills; open `ReaderToolsOverlay` on long-press (moving quick bookmark creation into the tools overlay alongside chapter status metadata) and keep only a subtle top pill while auto-scrolling.
 - Align curved bezel `ScrollIndicator` instances onto full-screen containers across `ReaderScreen`, `SettingsScreen`, and `SearchScreen` (floating `SearchHeaderBar` over a full-screen `CrownScalingList` with dynamic top inset) so indicator curvature matches the physical round display.

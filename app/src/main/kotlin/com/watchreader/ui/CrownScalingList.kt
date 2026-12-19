@@ -1,7 +1,6 @@
 package com.watchreader.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,7 +22,7 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.ScrollIndicator
-import com.watchreader.device.CrownEventCollector
+import com.watchreader.device.CrownScrollPhysics
 import com.watchreader.device.GearVibration
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlin.math.roundToInt
@@ -51,11 +50,12 @@ fun CrownScalingList(
 ) {
     LaunchedEffect(crown, state, hapticsEnabled, vibration, rotaryEnabled) {
         if (!rotaryEnabled) return@LaunchedEffect
-        CrownEventCollector.collect(crown) { requestedPixels ->
-            val consumedPixels = state.scrollBy(requestedPixels)
-            val feedbackPixels = CrownScrollFeedback.vibrationPixels(consumedPixels, hapticsEnabled)
-            if (feedbackPixels != 0) vibration.onConsumed(feedbackPixels)
-        }
+        CrownScrollPhysics.collectWithInertia(
+            crown = crown,
+            scrollableState = state,
+            hapticsEnabled = hapticsEnabled,
+            vibration = vibration
+        )
     }
     Box(modifier) {
         ScalingLazyColumn(

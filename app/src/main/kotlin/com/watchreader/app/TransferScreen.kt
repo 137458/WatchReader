@@ -2,16 +2,13 @@ package com.watchreader.app
 
 import android.graphics.Color as AndroidColor
 import androidx.core.graphics.createBitmap
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,7 +41,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.wear.compose.foundation.lazy.AutoCenteringParams
+import androidx.wear.compose.foundation.lazy.ScalingLazyListAnchorType
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.watchreader.device.GearVibration
@@ -52,10 +52,10 @@ import com.watchreader.transfer.HttpTransferServer
 import com.watchreader.transfer.TransferLibraryOps
 import com.watchreader.transfer.TransferQrCode
 import com.watchreader.transfer.TransferState
-import com.watchreader.ui.CrownScalingList
 import com.watchreader.ui.WatchActionButton
 import com.watchreader.ui.WatchActionTone
-import com.watchreader.ui.rememberRoundMetrics
+import com.watchreader.ui.WatchListScreen
+import com.watchreader.ui.WatchPageTitle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,8 +126,7 @@ fun TransferScreen(
             }
         }
     }
-    val metrics = rememberRoundMetrics()
-    val listHorizontal = metrics.listHorizontalDp.dp
+
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val itemKeys = buildList {
         add("transfer-title")
@@ -148,50 +147,26 @@ fun TransferScreen(
         if (state.address != null && qrItemIndex >= 0) listState.scrollToItem(qrItemIndex)
     }
 
-    CrownScalingList(
+    WatchListScreen(
         crown = crown,
         hapticsEnabled = hapticsEnabled,
         vibration = vibration,
-        modifier = Modifier.fillMaxSize(),
-        showEdgeFade = true,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        contentPadding = PaddingValues(
-            start = listHorizontal,
-            end = listHorizontal,
-            top = (pad.calculateTopPadding() - 22.dp).coerceAtLeast(18.dp),
-            bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
-        ),
-        rotaryEnabled = true,
-        autoCentering = null,
-        state = listState
+        state = listState,
+        itemSpacing = 6.dp
     ) {
         item(key = "transfer-title") {
-            Text(
-                "无线传书",
-                Modifier.fillMaxWidth().padding(vertical = 1.dp),
-                color = M3MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                textAlign = TextAlign.Center
-            )
+            WatchPageTitle("无线传书")
         }
         item(key = "transfer-status") {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Row(
                     Modifier
+                        .clip(CircleShape)
                         .background(
                             if (running) M3MaterialTheme.colorScheme.secondaryContainer
-                            else M3MaterialTheme.colorScheme.surfaceContainerHigh,
-                            CircleShape
+                            else M3MaterialTheme.colorScheme.surfaceContainer
                         )
-                        .border(
-                            BorderStroke(
-                                0.8.dp,
-                                if (running) M3MaterialTheme.colorScheme.secondary
-                                else M3MaterialTheme.colorScheme.outlineVariant
-                            ),
-                            CircleShape
-                        )
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -215,11 +190,13 @@ fun TransferScreen(
         item(key = "transfer-hint") {
             Text(
                 "手机扫码上传或管理书架（下载/删除）；离开此页后服务自动关闭。",
-                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
                 color = M3MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -229,7 +206,8 @@ fun TransferScreen(
                 onClick = toggleServer,
                 modifier = Modifier.fillMaxWidth(),
                 tone = if (running) WatchActionTone.DESTRUCTIVE else WatchActionTone.PRIMARY,
-                icon = if (running) Icons.Default.Close else Icons.Default.PlayArrow
+                icon = if (running) Icons.Default.Close else Icons.Default.PlayArrow,
+                enabled = !starting
             )
         }
         state.address?.let { address ->
@@ -245,9 +223,9 @@ fun TransferScreen(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(M3MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
-                        .border(BorderStroke(0.8.dp, M3MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(14.dp))
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(M3MaterialTheme.colorScheme.surfaceContainer)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
@@ -276,7 +254,9 @@ fun TransferScreen(
             item(key = "transfer-received") {
                 Text(
                     "已接收 ${state.received / 1024} KiB",
-                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
                     style = MaterialTheme.typography.labelSmall,
                     color = M3MaterialTheme.colorScheme.secondary,
                     textAlign = TextAlign.Center
@@ -287,7 +267,9 @@ fun TransferScreen(
             item(key = "transfer-error") {
                 Text(
                     message,
-                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
                     color = M3MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center,
@@ -301,7 +283,7 @@ fun TransferScreen(
                 label = "返回书架",
                 onClick = onBack,
                 modifier = Modifier.fillMaxWidth(),
-                tone = WatchActionTone.OUTLINED,
+                tone = WatchActionTone.SURFACE,
                 icon = Icons.AutoMirrored.Filled.ArrowBack
             )
         }
@@ -337,9 +319,9 @@ private fun TransferQrImage(address: String) {
         QrRenderState.Loading -> {
             Box(
                 Modifier
-                    .size(138.dp)
-                    .background(M3MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(16.dp))
-                    .border(BorderStroke(0.8.dp, M3MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp)),
+                    .size(134.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(M3MaterialTheme.colorScheme.surfaceContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -352,14 +334,14 @@ private fun TransferQrImage(address: String) {
         is QrRenderState.Ready -> {
             Box(
                 Modifier
-                    .background(Color.White, RoundedCornerShape(16.dp))
-                    .border(BorderStroke(1.dp, M3MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White)
                     .padding(8.dp)
             ) {
                 Image(
                     bitmap = current.bitmap,
                     contentDescription = "扫描二维码，在手机打开传书页面",
-                    modifier = Modifier.size(122.dp)
+                    modifier = Modifier.size(118.dp)
                 )
             }
         }

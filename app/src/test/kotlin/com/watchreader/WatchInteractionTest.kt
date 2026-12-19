@@ -173,7 +173,7 @@ class WatchInteractionTest {
                 restore = {},
                 open = {},
                 delete = {},
-                state = androidx.wear.compose.foundation.lazy.rememberScalingLazyListState()
+                state = androidx.wear.compose.foundation.lazy.rememberScalingLazyListState(initialCenterItemIndex = 0)
             )
         }
         compose.onNodeWithText("Book 0").assertIsDisplayed()
@@ -370,7 +370,7 @@ class WatchInteractionTest {
                 delete = {},
                 filter = currentFilter,
                 onFilterChange = { currentFilter = it },
-                state = androidx.wear.compose.foundation.lazy.rememberScalingLazyListState()
+                state = androidx.wear.compose.foundation.lazy.rememberScalingLazyListState(initialCenterItemIndex = 0)
             )
         }
 
@@ -433,7 +433,7 @@ class WatchInteractionTest {
                     finishToggled++
                     book = book.copy(finished = !book.finished)
                 },
-                state = androidx.wear.compose.foundation.lazy.rememberScalingLazyListState()
+                state = androidx.wear.compose.foundation.lazy.rememberScalingLazyListState(initialCenterItemIndex = 0)
             )
         }
 

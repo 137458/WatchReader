@@ -13,34 +13,29 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -48,7 +43,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,7 +53,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -71,11 +64,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -88,18 +79,16 @@ import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
 import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
 import com.watchreader.core.Preferences
-import com.watchreader.core.TapMode
 import com.watchreader.core.TextAlignMode
-import com.watchreader.device.CrownEventCollector
-import com.watchreader.device.CrownInput
+import com.watchreader.device.CrownScrollPhysics
 import com.watchreader.device.GearVibration
 import com.watchreader.device.RoundLayout
 import com.watchreader.reading.AutoScrollEngine
+import com.watchreader.reading.ReaderParagraph
+import com.watchreader.reading.ReaderParagraphs
 import com.watchreader.reading.ReaderTextProjection
 import com.watchreader.reading.ReaderWindow
 import com.watchreader.reading.ReadingSessionTracker
-import com.watchreader.ui.WatchActionButton
-import com.watchreader.ui.WatchActionTone
 import com.watchreader.ui.WatchMotion
 import com.watchreader.ui.rememberRoundMetrics
 import kotlinx.coroutines.CoroutineScope
@@ -113,6 +102,8 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 private data class WatchStatusSnapshot(val timeText: String = "", val batteryPercent: Int? = null)
+
+private class MutableIntHolder(var value: Int)
 
 @Composable
 private fun rememberWatchStatusSnapshot(): WatchStatusSnapshot {
@@ -175,11 +166,13 @@ internal fun Reader(
     rsvp: () -> Unit,
     onSearchInBook: () -> Unit = {}
 ) {
-    val scroll = rememberScrollState()
+    val listState = rememberLazyListState()
     val documentLength = open.document.index.length
     val initialOffset = ReaderResume.resolveInitialOffset(open.book.progress, requestedOffset, documentLength)
     var windowStart by rememberSaveable(open.book.id) { mutableIntStateOf(ReaderWindow.startFor(initialOffset, documentLength)) }
-    var offset by rememberSaveable(open.book.id) { mutableIntStateOf(initialOffset) }
+    // 使用普通持有者追踪滚动实时偏移，避免每一帧滚动触发整个 Reader 重组而破坏惯性帧率
+    val liveOffsetHolder = remember(open.book.id) { MutableIntHolder(initialOffset) }
+    var syncedOffset by rememberSaveable(open.book.id) { mutableIntStateOf(initialOffset) }
     var pendingScrollOffset by remember(open.book.id) { mutableStateOf<Int?>(initialOffset) }
     var autoScrollActive by remember(open.book.id) { mutableStateOf(false) }
     var autoAdvanceTriggered by remember(open.book.id) { mutableStateOf(false) }
@@ -195,8 +188,12 @@ internal fun Reader(
             enhancedClean = prefs.enhancedClean
         )
     }
+    val paragraphs = remember(windowStart, projection) {
+        ReaderParagraphs.split(windowStart = windowStart, projection = projection)
+    }
+
     LaunchedEffect(prefs.cleanTypography, prefs.enhancedClean) {
-        pendingScrollOffset = offset
+        pendingScrollOffset = liveOffsetHolder.value
     }
 
     val windowCoversEnd = remember(windowStart, projection, documentLength) {
@@ -206,7 +203,6 @@ internal fun Reader(
             documentLength = documentLength
         )
     }
-    var textLayout by remember(projection) { mutableStateOf<TextLayoutResult?>(null) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var isResumed by remember(lifecycleOwner) {
@@ -218,7 +214,6 @@ internal fun Reader(
         AutoScrollEngine(prefs.autoScrollSpeed, densityScale)
     }
 
-    val latestOffset by rememberUpdatedState(offset)
     val latestPositionChange by rememberUpdatedState(onPositionChange)
     val latestBookId by rememberUpdatedState(open.book.id)
     val latestAutoScrollActive by rememberUpdatedState(autoScrollActive)
@@ -242,7 +237,8 @@ internal fun Reader(
         val flushProgressAndTime = {
             autoScrollActive = false
             autoScrollEngine.onLifecyclePause()
-            val savedOffset = latestOffset.coerceIn(0, documentLength)
+            val savedOffset = liveOffsetHolder.value.coerceIn(0, documentLength)
+            syncedOffset = savedOffset
             latestPositionChange(savedOffset)
             model.savePosition(latestBookId, savedOffset)
             val elapsed = sessionTracker.onPauseOrStop(System.currentTimeMillis())
@@ -273,17 +269,19 @@ internal fun Reader(
         val safe = target.coerceIn(0, documentLength)
         autoScrollActive = false
         autoScrollEngine.stop()
-        offset = safe
+        liveOffsetHolder.value = safe
+        syncedOffset = safe
         pendingScrollOffset = safe
         windowStart = ReaderWindow.startFor(safe, documentLength)
         onPositionChange(safe)
+        model.savePosition(open.book.id, safe)
         showSeek = false
         setShowTools(false)
     }
 
     // 捕获手动拖拽手势以防自动滚屏撕裂
-    LaunchedEffect(scroll.interactionSource) {
-        scroll.interactionSource.interactions.collect { interaction ->
+    LaunchedEffect(listState.interactionSource) {
+        listState.interactionSource.interactions.collect { interaction ->
             if (interaction is DragInteraction.Start && latestAutoScrollActive) {
                 autoScrollActive = false
                 autoScrollEngine.onUserInteraction()
@@ -291,37 +289,38 @@ internal fun Reader(
         }
     }
 
+    // 表冠物理惯性滚动：直接驱动 LazyListState，旋转丝滑、松手自然衰减并联动线性马达振感
     LaunchedEffect(open.book.id, crown, prefs.haptics, showTools, showSeek) {
         if (showTools || showSeek) return@LaunchedEffect
-        CrownEventCollector.collect(crown) { pixels ->
-            if (latestAutoScrollActive) {
-                autoScrollActive = false
-                autoScrollEngine.onUserInteraction()
+        CrownScrollPhysics.collectWithInertia(
+            crown = crown,
+            scrollableState = listState,
+            hapticsEnabled = prefs.haptics,
+            vibration = vibration,
+            onBeforeScroll = {
+                if (latestAutoScrollActive) {
+                    autoScrollActive = false
+                    autoScrollEngine.onUserInteraction()
+                }
             }
-            val before = scroll.value
-            scroll.scrollTo(CrownInput.scrollTarget(before, scroll.maxValue, pixels.toInt()))
-            val actual = scroll.value - before
-            if (actual != 0 && prefs.haptics) vibration.onConsumed(actual)
-        }
+        )
     }
 
-    // 进书自动滚屏：每本书每次打开最多自动启动一次，后续手动暂停不再强行拉起
-    LaunchedEffect(open.book.id, prefs.autoAdvance, isResumed, showTools, showSeek, textLayout) {
-        if (prefs.autoAdvance && !autoAdvanceTriggered && isResumed && !showTools && !showSeek && textLayout != null) {
+    // 进书自动滚屏：每本书每次打开最多自动启动一次
+    LaunchedEffect(open.book.id, prefs.autoAdvance, isResumed, showTools, showSeek, paragraphs) {
+        if (prefs.autoAdvance && !autoAdvanceTriggered && isResumed && !showTools && !showSeek && paragraphs.isNotEmpty()) {
             autoAdvanceTriggered = true
             autoScrollActive = true
         }
     }
 
     // 自动滚屏帧循环：切出、锁屏或打开浮层即自动停止
-    LaunchedEffect(autoScrollActive, showTools, showSeek, isResumed, open.book.id, prefs.autoScrollSpeed, windowStart, projection, textLayout) {
+    LaunchedEffect(autoScrollActive, showTools, showSeek, isResumed, open.book.id, prefs.autoScrollSpeed, windowStart, paragraphs) {
         if (!autoScrollActive || showTools || showSeek || !isResumed) {
             autoScrollEngine.stop()
             return@LaunchedEffect
         }
-        if (textLayout == null) {
-            return@LaunchedEffect
-        }
+        if (paragraphs.isEmpty()) return@LaunchedEffect
         autoScrollEngine.start()
         var lastFrameNs = 0L
         var settledFrames = 0
@@ -329,67 +328,89 @@ internal fun Reader(
             withFrameNanos { frameNs ->
                 if (lastFrameNs != 0L) {
                     val deltaMs = ((frameNs - lastFrameNs) / 1_000_000L).coerceAtLeast(0L)
-                    val maxScroll = scroll.maxValue
-                    if (maxScroll < Int.MAX_VALUE && (maxScroll > 0 || settledFrames >= 2)) {
-                        val step = autoScrollEngine.step(
-                            deltaMillis = deltaMs,
-                            scrollY = scroll.value,
-                            maxScroll = maxScroll,
-                            windowCoversEnd = windowCoversEnd,
-                            speedOverride = prefs.autoScrollSpeed
-                        )
-                        if (step.deltaPx > 0) {
-                            scroll.dispatchRawDelta(step.deltaPx.toFloat())
+                    val hasLayout = listState.layoutInfo.visibleItemsInfo.isNotEmpty()
+                    if (hasLayout) {
+                        val canForward = listState.canScrollForward
+                        val virtualScrollY = if (canForward) 0 else 100
+                        val virtualMax = 100
+                        if (canForward || settledFrames >= 2) {
+                            val step = autoScrollEngine.step(
+                                deltaMillis = deltaMs,
+                                scrollY = virtualScrollY,
+                                maxScroll = virtualMax,
+                                windowCoversEnd = windowCoversEnd,
+                                speedOverride = prefs.autoScrollSpeed
+                            )
+                            if (step.deltaPx > 0) {
+                                listState.dispatchRawDelta(step.deltaPx.toFloat())
+                            }
+                            if (step.reachedEnd || !step.isRunning) {
+                                autoScrollActive = false
+                            }
                         }
-                        if (step.reachedEnd || !step.isRunning) {
-                            autoScrollActive = false
-                        }
+                        settledFrames++
                     }
-                    settledFrames++
                 }
                 lastFrameNs = frameNs
             }
         }
     }
 
-    LaunchedEffect(windowStart, projection, textLayout, pendingScrollOffset, showTools, showSeek) {
+    // 精确恢复目标偏移对应的段落位置
+    LaunchedEffect(windowStart, paragraphs, pendingScrollOffset, showTools, showSeek) {
         if (showTools || showSeek) return@LaunchedEffect
         val target = pendingScrollOffset ?: return@LaunchedEffect
-        val layout = textLayout ?: return@LaunchedEffect
-        val rendered = projection.renderedOffset(target - windowStart)
-        val line = layout.getLineForOffset(rendered)
+        if (paragraphs.isEmpty()) {
+            pendingScrollOffset = null
+            return@LaunchedEffect
+        }
+        val targetIndex = ReaderParagraphs.findIndexForSourceOffset(paragraphs, target)
         withFrameNanos { }
-        scroll.scrollTo(layout.getLineTop(line).roundToInt())
+        listState.scrollToItem(targetIndex, 0)
+        withFrameNanos { }
         pendingScrollOffset = null
     }
 
-    LaunchedEffect(open.book.id, windowStart, projection, pendingScrollOffset, showTools, showSeek) {
-        if (showTools || showSeek || pendingScrollOffset != null) return@LaunchedEffect
-        snapshotFlow { scroll.value to textLayout }.collectLatest { (scrollY, layout) ->
-            layout ?: return@collectLatest
-            val line = layout.getLineForVerticalPosition(scrollY.toFloat())
-            val renderedOffset = layout.getLineStart(line)
-            val nextOffset = ReaderWindow.resolveScrollOffset(
-                windowStart = windowStart,
-                lineStartSourceOffset = projection.sourceOffset(renderedOffset),
-                scrollY = scrollY,
-                maxScroll = scroll.maxValue,
-                windowCoversEnd = windowCoversEnd,
-                documentLength = documentLength,
-                currentOffset = offset
+    // 滚动位置追踪与窗口无缝衔接（绝不在空布局或惯性途中打断 Fling / 覆盖有效偏移）
+    LaunchedEffect(open.book.id, windowStart, paragraphs, pendingScrollOffset, showTools, showSeek) {
+        if (showTools || showSeek || pendingScrollOffset != null || paragraphs.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            val layoutInfo = listState.layoutInfo
+            val firstVisible = layoutInfo.visibleItemsInfo.firstOrNull()
+            Triple(
+                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
+                (firstVisible?.size ?: -1) to listState.isScrollInProgress,
+                listState.canScrollBackward to listState.canScrollForward
             )
-            offset = nextOffset
-            onPositionChange(nextOffset)
-            val previousWindow = scrollY == 0 && windowStart > 0
-            val nextWindow = scroll.maxValue > 0 && scrollY >= scroll.maxValue && !windowCoversEnd
+        }.collectLatest { (indexAndOffset, sizeAndScrolling, scrollBounds) ->
+            val (firstIndex, firstOffsetPx) = indexAndOffset
+            val (itemHeightPx, scrolling) = sizeAndScrolling
+            if (itemHeightPx < 0) return@collectLatest
+            val (canBackward, canForward) = scrollBounds
+
+            val estimated = ReaderParagraphs.estimateSourceOffset(
+                paragraphs = paragraphs,
+                firstVisibleIndex = firstIndex,
+                firstVisibleScrollOffsetPx = firstOffsetPx,
+                firstVisibleItemHeightPx = itemHeightPx
+            )
+            val nextOffset = if (!canForward && windowCoversEnd && documentLength > 0) {
+                documentLength
+            } else {
+                estimated.coerceIn(0, documentLength)
+            }
+            liveOffsetHolder.value = nextOffset
+
+            val atWindowTop = !canBackward && windowStart > 0
+            val atWindowBottom = !canForward && !windowCoversEnd
             val shiftDecision = ReaderWindow.planWindowShift(
                 windowStart = windowStart,
                 projectionSourceEndOffset = projection.sourceOffset(projection.text.length),
                 currentOffset = nextOffset,
                 documentLength = documentLength
             )
-            val shouldEdgeShift = previousWindow || nextWindow ||
-                (!scroll.isScrollInProgress && shiftDecision.shouldShift)
+            val shouldEdgeShift = atWindowTop || atWindowBottom ||
+                (!scrolling && shiftDecision.shouldShift)
             if (shouldEdgeShift) {
                 val targetStart = if (shiftDecision.shouldShift) {
                     shiftDecision.nextWindowStart
@@ -397,20 +418,27 @@ internal fun Reader(
                     ReaderWindow.adjacentWindowStart(nextOffset, windowStart, documentLength)
                 }
                 if (targetStart != windowStart) {
+                    syncedOffset = nextOffset
+                    latestPositionChange(nextOffset)
                     model.savePosition(open.book.id, nextOffset)
                     pendingScrollOffset = nextOffset
                     windowStart = targetStart
                     return@collectLatest
                 }
             }
-            delay(250)
-            model.savePosition(open.book.id, nextOffset)
+            if (!scrolling) {
+                delay(250)
+                syncedOffset = nextOffset
+                latestPositionChange(nextOffset)
+                model.savePosition(open.book.id, nextOffset)
+            }
         }
     }
 
-    val currentChapter = remember(open.document, offset) { open.document.index.chapterAt(offset) }
+    val activeOffset = if (showTools || showSeek) liveOffsetHolder.value else syncedOffset
+    val currentChapter = remember(open.document, activeOffset) { open.document.index.chapterAt(activeOffset) }
     val percent = if (documentLength == 0) 0 else
-        (offset.toFloat() / documentLength * 100).roundToInt().coerceIn(0, 100)
+        (activeOffset.toFloat() / documentLength * 100).roundToInt().coerceIn(0, 100)
     val roundMetrics = rememberRoundMetrics()
     val watchStatus = rememberWatchStatusSnapshot()
 
@@ -433,7 +461,7 @@ internal fun Reader(
         when (mode) {
             "seek" -> ReaderSeekOverlay(
                 open = open,
-                currentOffset = offset,
+                currentOffset = liveOffsetHolder.value,
                 hapticsEnabled = prefs.haptics,
                 crown = crown,
                 vibration = vibration,
@@ -466,8 +494,9 @@ internal fun Reader(
                     showSeek = true
                 },
                 onAddBookmark = {
-                    val snippet = open.document.snippetAt(offset)
-                    model.addBookmark(open.book.id, offset, label = snippet)
+                    val current = liveOffsetHolder.value
+                    val snippet = open.document.snippetAt(current)
+                    model.addBookmark(open.book.id, current, label = snippet)
                     if (prefs.haptics) vibration.onFocusStep()
                     bookmarkPulseCount++
                     setShowTools(false)
@@ -475,9 +504,24 @@ internal fun Reader(
                 onResume = { setShowTools(false) },
                 onJumpStart = { jumpTo(0) },
                 onJumpEnd = { jumpTo(documentLength) },
-                chapters = chapters,
-                bookmarks = bookmarks,
-                rsvp = rsvp,
+                chapters = {
+                    val current = liveOffsetHolder.value
+                    syncedOffset = current
+                    latestPositionChange(current)
+                    chapters()
+                },
+                bookmarks = {
+                    val current = liveOffsetHolder.value
+                    syncedOffset = current
+                    latestPositionChange(current)
+                    bookmarks()
+                },
+                rsvp = {
+                    val current = liveOffsetHolder.value
+                    syncedOffset = current
+                    latestPositionChange(current)
+                    rsvp()
+                },
                 searchInBook = {
                     setShowTools(false)
                     onSearchInBook()
@@ -490,22 +534,28 @@ internal fun Reader(
                     val heightDp = maxHeight.value
                     val round = configuration.isScreenRound
                     val bodyHorizontal = RoundLayout.readingHorizontalDp(widthDp, heightDp, round).dp
+                    val topSafePad = if (round) (heightDp * 0.16f).coerceIn(32f, 48f).dp else 24.dp
+                    val bottomSafePad = if (round) (heightDp * 0.22f).coerceIn(44f, 64f).dp else 36.dp
 
                     ReaderTextViewport(
-                        text = projection.text,
+                        paragraphs = paragraphs,
                         prefs = prefs,
                         family = family,
-                        scroll = scroll,
+                        listState = listState,
                         autoScrollActive = autoScrollActive,
                         onPauseAutoScroll = {
                             autoScrollActive = false
                             autoScrollEngine.onUserInteraction()
                         },
                         bodyHorizontal = bodyHorizontal,
+                        topSafePad = topSafePad,
+                        bottomSafePad = bottomSafePad,
                         showBookmarkToast = showBookmarkToast,
                         scope = scope,
-                        onTextLayout = { textLayout = it },
                         onOpenTools = {
+                            val current = liveOffsetHolder.value
+                            syncedOffset = current
+                            latestPositionChange(current)
                             if (prefs.haptics) vibration.onFocusStep()
                             setShowTools(true)
                         },
@@ -519,31 +569,37 @@ internal fun Reader(
 
 @Composable
 private fun ReaderTextViewport(
-    text: String,
+    paragraphs: List<ReaderParagraph>,
     prefs: Preferences,
     family: FontFamily,
-    scroll: ScrollState,
+    listState: LazyListState,
     autoScrollActive: Boolean,
     onPauseAutoScroll: () -> Unit,
     bodyHorizontal: Dp,
+    topSafePad: Dp,
+    bottomSafePad: Dp,
     showBookmarkToast: Boolean,
     scope: CoroutineScope,
-    onTextLayout: (TextLayoutResult) -> Unit,
     onOpenTools: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val bg = MaterialTheme.colorScheme.background
     val align = if (prefs.textAlign == TextAlignMode.JUSTIFY) TextAlign.Justify else TextAlign.Start
     val spacing = if (prefs.letterSpacingEm > 0f) prefs.letterSpacingEm.em else TextUnit.Unspecified
+    val paragraphGap = (prefs.textSize * 0.48f).coerceIn(6f, 14f).dp
 
     Box(modifier) {
-        Box(
-            Modifier
+        LazyColumn(
+            state = listState,
+            flingBehavior = ScrollableDefaults.flingBehavior(),
+            contentPadding = PaddingValues(
+                start = bodyHorizontal,
+                end = bodyHorizontal,
+                top = topSafePad,
+                bottom = bottomSafePad
+            ),
+            modifier = Modifier
                 .fillMaxSize()
-                .padding(
-                    start = bodyHorizontal,
-                    end = bodyHorizontal
-                )
                 .pointerInput(prefs.tapMode, autoScrollActive) {
                     detectTapGestures(
                         onLongPress = {
@@ -564,13 +620,13 @@ private fun ReaderTextViewport(
                             )
                             if (direction != 0) {
                                 scope.launch {
-                                    val step = (scroll.viewportSize * 0.86f).roundToInt().coerceAtLeast(1)
-                                    val target = CrownInput.scrollTarget(
-                                        scroll.value,
-                                        scroll.maxValue,
-                                        direction * step
+                                    val viewportPx = listState.layoutInfo.viewportSize.height
+                                        .takeIf { it > 0 } ?: size.height
+                                    val step = (viewportPx * 0.84f).coerceAtLeast(1f)
+                                    listState.animateScrollBy(
+                                        value = direction * step,
+                                        animationSpec = tween(WatchMotion.DUR_FADE_OUT)
                                     )
-                                    scroll.animateScrollTo(target, tween(WatchMotion.DUR_FADE_OUT))
                                 }
                             }
                         }
@@ -580,43 +636,49 @@ private fun ReaderTextViewport(
                     role = Role.Button
                     contentDescription = if (autoScrollActive) "自动滚屏中，点按暂停；长按打开阅读工具" else "阅读正文，长按打开阅读工具"
                 }
-                .verticalScroll(scroll)
         ) {
-            Text(
-                text,
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 24.dp, bottom = 36.dp),
-                onTextLayout = onTextLayout,
-                fontSize = prefs.textSize.sp,
-                lineHeight = (prefs.textSize * prefs.lineSpacing).sp,
-                letterSpacing = spacing,
-                fontFamily = family,
-                fontWeight = FontWeight.Normal,
-                textAlign = align,
-                softWrap = true,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+            itemsIndexed(
+                items = paragraphs,
+                key = { _, item -> "${item.index}-${item.sourceStart}" }
+            ) { _, paragraph ->
+                Text(
+                    text = paragraph.text,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = if (paragraph.isContinuationChunk || paragraph.index == 0) 0.dp else paragraphGap),
+                    fontSize = prefs.textSize.sp,
+                    lineHeight = (prefs.textSize * prefs.lineSpacing).sp,
+                    letterSpacing = spacing,
+                    fontFamily = family,
+                    fontWeight = FontWeight.Normal,
+                    textAlign = align,
+                    softWrap = true,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
         }
+
+        // 顶部/底部柔和渐隐遮罩，让圆屏上下弧缘文字过渡自然
         Box(
             Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(20.dp)
-                .background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0.5f), Color.Transparent)))
+                .height(22.dp)
+                .background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0.52f), Color.Transparent)))
         )
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(24.dp)
+                .height(26.dp)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, bg.copy(alpha = 0.55f), bg)))
         )
-        // 挂载在全屏 Box 右侧，确保弧形滚动指示器圆心与物理表盘一致。
+
         ScrollIndicator(
-            state = scroll,
+            state = listState,
             modifier = Modifier.align(Alignment.CenterEnd)
         )
+
         AnimatedVisibility(
             visible = autoScrollActive,
             enter = fadeIn(tween(WatchMotion.DUR_FADE_IN)),
@@ -628,15 +690,16 @@ private fun ReaderTextViewport(
             Text(
                 "滚屏中 · 点按暂停",
                 modifier = Modifier
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
-                    .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary), CircleShape)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer)
                     .clickable(role = Role.Button, onClick = onPauseAutoScroll)
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 style = WearMaterialTheme.typography.labelSmall,
                 maxLines = 1
             )
         }
+
         AnimatedVisibility(
             visible = showBookmarkToast,
             enter = fadeIn(tween(WatchMotion.DUR_FADE_IN)) + scaleIn(tween(WatchMotion.DUR_FADE_IN), initialScale = 0.9f),
@@ -647,8 +710,8 @@ private fun ReaderTextViewport(
         ) {
             Row(
                 Modifier
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
-                    .border(BorderStroke(1.dp, MaterialTheme.colorScheme.primary), CircleShape)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer)
                     .padding(horizontal = 12.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically

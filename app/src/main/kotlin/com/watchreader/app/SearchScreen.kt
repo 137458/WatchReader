@@ -1,8 +1,6 @@
 package com.watchreader.app
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -48,23 +45,25 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.lazy.ScalingLazyListAnchorType
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.CardDefaults
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
-import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
 import com.watchreader.core.Book
 import com.watchreader.core.SearchHit
 import com.watchreader.core.SearchProgress
 import com.watchreader.device.GearVibration
 import com.watchreader.device.RoundLayout
-import com.watchreader.ui.CrownScalingList
+import com.watchreader.ui.WatchListScreen
 import com.watchreader.ui.rememberRoundMetrics
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 /**
- * 全库与书内关键词搜索页：贴合圆屏顶部弧弦安全区，支持单书范围切换、扫描进度播报与命中高亮。
+ * 重设计后的全库与书内关键词搜索页：
+ * - 顶部固定搜索框严格落于圆屏安全弦宽内，不被表盘圆弧裁切；
+ * - 结果列表采用 [WatchListScreen]（ScreenScaffold + ScalingLazyColumn + CrownScrollPhysics），支持表冠惯性滚动。
  */
 @Composable
 internal fun Search(
@@ -83,106 +82,105 @@ internal fun Search(
     onClearScope: () -> Unit = {}
 ) {
     val metrics = rememberRoundMetrics()
-    val listHorizontal = metrics.listHorizontalDp.dp
-    val titleArcHorizontal = metrics.topStatusHorizontalDp.dp
+    val titleArcHorizontal = RoundLayout.bandHorizontalDp(
+        widthDp = metrics.widthDp,
+        heightDp = metrics.heightDp,
+        topYDp = 14f,
+        bottomYDp = 36f,
+        minMarginDp = 24f,
+        round = metrics.isRound
+    ).dp
     val inputArcHorizontal = RoundLayout.bandHorizontalDp(
         widthDp = metrics.widthDp,
         heightDp = metrics.heightDp,
-        topYDp = 32f,
-        bottomYDp = 78f,
-        minMarginDp = 16f,
+        topYDp = 36f,
+        bottomYDp = 82f,
+        minMarginDp = 18f,
         round = metrics.isRound
     ).dp
     val cleanQuery = query.trim()
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val density = LocalDensity.current
-    var headerHeightDp by remember { mutableStateOf(80.dp) }
+    var headerHeightDp by remember { mutableStateOf(86.dp) }
     val bg = MaterialTheme.colorScheme.background
 
-    Box(Modifier.fillMaxSize()) {
-        CrownScalingList(
-            crown = crown,
-            hapticsEnabled = hapticsEnabled,
-            vibration = vibration,
-            modifier = Modifier.fillMaxSize(),
-            showScrollIndicator = false,
-            showEdgeFade = true,
-            state = listState,
-            contentPadding = PaddingValues(
-                start = listHorizontal,
-                end = listHorizontal,
-                top = headerHeightDp + 4.dp,
-                bottom = (pad.calculateBottomPadding() - 14.dp).coerceAtLeast(24.dp)
-            ),
-            autoCentering = null
-        ) {
-            if (cleanQuery.length < 2) {
-                item(key = "search-prompt") {
-                    SearchPromptCard()
-                }
-            } else if (searching && hits.isEmpty()) {
-                item(key = "search-loading") {
-                    SearchLoadingRow(searchProgress, hits.size)
-                }
-            } else if (hits.isEmpty()) {
-                item(key = "search-empty") {
-                    Text(
-                        "没有匹配内容",
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = WearMaterialTheme.typography.bodyMedium
+    WatchListScreen(
+        crown = crown,
+        hapticsEnabled = hapticsEnabled,
+        vibration = vibration,
+        state = listState,
+        showTimeText = false,
+        itemSpacing = 6.dp,
+        autoCentering = null,
+        anchorType = ScalingLazyListAnchorType.ItemStart,
+        topPaddingOverride = headerHeightDp + 6.dp,
+        overlayContent = {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to bg,
+                            0.84f to bg.copy(alpha = 0.96f),
+                            1f to Color.Transparent
+                        )
                     )
-                }
-            } else {
-                item(key = "search-count") {
-                    SearchResultSummary(
-                        searching = searching,
-                        hitCount = hits.size,
-                        searchProgress = searchProgress
-                    )
-                }
-                items(hits.size, key = { "${hits[it].bookId}-${hits[it].offset}-$it" }) { index ->
-                    val hit = hits[index]
-                    val book = books.firstOrNull { it.id == hit.bookId } ?: return@items
-                    SearchHitCard(
-                        book = book,
-                        hit = hit,
-                        cleanQuery = cleanQuery,
-                        onOpen = { open(book, hit.offset) }
-                    )
-                }
+                    .onSizeChanged { size ->
+                        val measured = with(density) { size.height.toDp() }
+                        if (measured > 0.dp) headerHeightDp = measured
+                    }
+            ) {
+                SearchHeaderBar(
+                    query = query,
+                    setQuery = setQuery,
+                    scopedBook = scopedBook,
+                    onClearScope = onClearScope,
+                    titleHorizontalPadding = titleArcHorizontal,
+                    inputHorizontalPadding = inputArcHorizontal
+                )
             }
         }
-        Box(
-            Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        0f to bg,
-                        0.82f to bg.copy(alpha = 0.94f),
-                        1f to Color.Transparent
-                    )
+    ) {
+        if (cleanQuery.length < 2) {
+            item(key = "search-prompt") {
+                SearchPromptCard()
+            }
+        } else if (searching && hits.isEmpty()) {
+            item(key = "search-loading") {
+                SearchLoadingRow(searchProgress, hits.size)
+            }
+        } else if (hits.isEmpty()) {
+            item(key = "search-empty") {
+                Text(
+                    "没有匹配内容",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = WearMaterialTheme.typography.bodyMedium
                 )
-                .onSizeChanged { size ->
-                    val measured = with(density) { size.height.toDp() }
-                    if (measured > 0.dp) headerHeightDp = measured
-                }
-        ) {
-            SearchHeaderBar(
-                query = query,
-                setQuery = setQuery,
-                scopedBook = scopedBook,
-                onClearScope = onClearScope,
-                titleHorizontalPadding = titleArcHorizontal,
-                inputHorizontalPadding = inputArcHorizontal
-            )
+            }
+        } else {
+            item(key = "search-count") {
+                SearchResultSummary(
+                    searching = searching,
+                    hitCount = hits.size,
+                    searchProgress = searchProgress
+                )
+            }
+            items(hits.size, key = { "${hits[it].bookId}-${hits[it].offset}-$it" }) { index ->
+                val hit = hits[index]
+                val book = books.firstOrNull { it.id == hit.bookId } ?: return@items
+                SearchHitCard(
+                    book = book,
+                    hit = hit,
+                    cleanQuery = cleanQuery,
+                    onOpen = { open(book, hit.offset) }
+                )
+            }
         }
-        ScrollIndicator(
-            state = listState,
-            modifier = Modifier.align(Alignment.CenterEnd)
-        )
     }
 }
 
@@ -195,15 +193,10 @@ private fun SearchHeaderBar(
     titleHorizontalPadding: Dp,
     inputHorizontalPadding: Dp
 ) {
-    val activeBorderColor = if (query.isNotEmpty()) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outlineVariant
-    }
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(top = 10.dp, bottom = 4.dp),
+            .padding(top = 14.dp, bottom = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
@@ -228,8 +221,11 @@ private fun SearchHeaderBar(
                 .fillMaxWidth()
                 .padding(horizontal = inputHorizontalPadding)
                 .heightIn(min = 42.dp)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
-                .border(BorderStroke(1.dp, activeBorderColor), CircleShape)
+                .clip(CircleShape)
+                .background(
+                    if (query.isNotEmpty()) MaterialTheme.colorScheme.surfaceContainerHighest
+                    else MaterialTheme.colorScheme.surfaceContainerHigh
+                )
                 .padding(start = 12.dp, top = 4.dp, end = if (query.isNotEmpty()) 4.dp else 12.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -264,7 +260,7 @@ private fun SearchHeaderBar(
                     Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
                         .clickable(role = Role.Button, onClickLabel = "清空搜索") { setQuery("") }
                         .semantics { contentDescription = "清空搜索" },
                     contentAlignment = Alignment.Center
@@ -289,8 +285,8 @@ private fun SearchScopeBanner(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer, CircleShape)
-            .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), CircleShape)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -322,9 +318,9 @@ private fun SearchPromptCard() {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(18.dp))
-            .border(BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(18.dp))
-            .padding(horizontal = 12.dp, vertical = 14.dp),
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 13.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -385,7 +381,9 @@ private fun SearchResultSummary(
     }
     Text(
         label,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
         textAlign = TextAlign.Center,
         color = if (searchProgress.truncated && !searching) {
             MaterialTheme.colorScheme.tertiary
@@ -411,13 +409,12 @@ private fun SearchHitCard(
     Card(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             contentColor = MaterialTheme.colorScheme.onSurface
         ),
-        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 10.dp)
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(

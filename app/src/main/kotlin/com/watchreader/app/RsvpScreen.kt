@@ -75,6 +75,7 @@ import com.watchreader.reading.RsvpCrownInput
 import com.watchreader.reading.Token
 import com.watchreader.ui.WatchMotion
 import com.watchreader.ui.rememberRoundMetrics
+import com.watchreader.ui.watchEdgeSwipeToDismiss
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 
@@ -236,18 +237,18 @@ fun RsvpScreen(
         tokens.isEmpty() -> 0f
         else -> ((index + 1).toFloat() / tokens.size).coerceIn(0f, 1f)
     }
-    val topPadding = (pad.calculateTopPadding() - 26.dp).coerceAtLeast(14.dp)
-    val bottomPadding = (pad.calculateBottomPadding() - 40.dp).coerceAtLeast(12.dp)
+    val topPadding = if (metrics.isRound) (metrics.heightDp * 0.11f).coerceIn(22f, 32f).dp else 14.dp
+    val bottomPadding = if (metrics.isRound) (metrics.heightDp * 0.08f).coerceIn(16f, 24f).dp else 12.dp
     val rsvpTopHorizontal = RoundLayout.arcEdgeHorizontalDp(
         widthDp = metrics.widthDp,
         heightDp = metrics.heightDp,
-        edgeOffsetDp = 24f,
+        edgeOffsetDp = 28f,
         round = metrics.isRound
     )
     val rsvpBottomHorizontal = RoundLayout.arcEdgeHorizontalDp(
         widthDp = metrics.widthDp,
         heightDp = metrics.heightDp,
-        edgeOffsetDp = 38f,
+        edgeOffsetDp = 42f,
         round = metrics.isRound
     )
 
@@ -399,9 +400,12 @@ private fun RsvpStage(
         modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalDp.dp)
-            .background(M3MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(22.dp))
-            .border(BorderStroke(1.dp, stageBorderColor), RoundedCornerShape(22.dp))
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                if (playing) M3MaterialTheme.colorScheme.surfaceContainer
+                else M3MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+            .watchEdgeSwipeToDismiss()
             .pointerInput(stepThresholdPx, edgeGuardPx) {
                 var startedInEdge = false
                 var totalDrag = 0f

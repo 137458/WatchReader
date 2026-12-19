@@ -15,8 +15,8 @@ class MaterialPaletteTest {
         val light = watchColorScheme(dark = false)
         val dark = watchColorScheme(dark = true)
 
-        assertEquals(Color(0xFFF3F7FA), light.surfaceContainerLow)
-        assertEquals(Color(0xFF0B1F29), dark.surfaceContainerLow)
+        assertEquals(Color(0xFFF2F4F7), light.surfaceContainerLow)
+        assertEquals(Color(0xFF121418), dark.surfaceContainerLow)
         assertOrdered(
             listOf(
                 light.surfaceContainerLowest,
