@@ -15,12 +15,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.LocalContentColor as WearLocalContentColor
-import androidx.wear.compose.material3.TimeText
 import com.watchreader.device.RoundLayout
 
 @Composable
 fun WatchScaffold(
-    showTimeText: Boolean = true,
     content: @Composable (PaddingValues) -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -38,11 +36,7 @@ fun WatchScaffold(
             CompositionLocalProvider(WearLocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                 AppScaffold(
                     modifier = Modifier.fillMaxSize(),
-                    timeText = {
-                        if (showTimeText) {
-                            TimeText()
-                        }
-                    },
+                    timeText = {},
                     containerColor = MaterialTheme.colorScheme.background,
                     contentColor = MaterialTheme.colorScheme.onBackground
                 ) {

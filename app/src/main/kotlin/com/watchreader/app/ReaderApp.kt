@@ -197,14 +197,12 @@ fun ReaderApp(
             }
         }
 
-        val showGlobalTimeText = page !in setOf(ReaderPage.READER, ReaderPage.RSVP, ReaderPage.SEARCH)
-
         Box(
             Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            WatchScaffold(showTimeText = showGlobalTimeText) { pad ->
+            WatchScaffold { pad ->
                 val canSwipeBack = (backTarget != null || (page == ReaderPage.READER && readerTools)) && !overlayVisible
                 // 使用 Wear Compose 原生 SwipeToDismissBox：右滑前景缩放、圆角收拢，背景直接露出上一级真实页面
                 key(page, readerTools) {

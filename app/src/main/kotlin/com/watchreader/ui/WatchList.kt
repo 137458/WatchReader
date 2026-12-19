@@ -70,7 +70,7 @@ internal fun WatchListScreen(
         16.dp
     }
     val topPad = topPaddingOverride ?: if (metrics.isRound) {
-        (metrics.heightDp * if (showTimeText) 0.12f else 0.09f).coerceIn(18f, 30f).dp
+        (metrics.heightDp * 0.09f).coerceIn(18f, 24f).dp
     } else {
         14.dp
     }
@@ -92,7 +92,7 @@ internal fun WatchListScreen(
             scrollState = state,
             modifier = modifier.fillMaxSize(),
             contentPadding = basePadding,
-            timeText = if (showTimeText) null else ({}),
+            timeText = {},
             edgeButton = edgeButton,
             edgeButtonSpacing = 10.dp
         ) { scaffoldPadding ->
@@ -119,7 +119,7 @@ internal fun WatchListScreen(
             scrollState = state,
             modifier = modifier.fillMaxSize(),
             contentPadding = basePadding,
-            timeText = if (showTimeText) null else ({})
+            timeText = {}
         ) { scaffoldPadding ->
             ScalingLazyColumn(
                 state = state,

@@ -5,7 +5,7 @@
 ### Added
 - Add unified crown scrolling physics engine (`CrownScrollPhysics` / `CrownInertiaTracker`) with velocity estimation, exponential decay fling, frame-aligned haptic feedback, and instant abort on reverse rotation or touch.
 - Add paragraph-chunked lazy reader projection (`ReaderParagraphs`) so `ReaderScreen` renders visible paragraphs on demand inside `LazyColumn` with native touch fling inertia and zero per-frame top-level recomposition.
-- Add Wear Compose Material 3 `WatchListScreen` (`AppScaffold` + `ScreenScaffold` + curved `TimeText` + `WatchEdgeButton` + `WatchPageTitle`) and native two-layer `WatchSwipeToDismiss` (`SwipeToDismissBox` + `watchEdgeSwipeToDismiss`).
+- Add Wear Compose Material 3 `WatchListScreen` (`AppScaffold` + `ScreenScaffold` + `WatchEdgeButton` + `WatchPageTitle`) and native two-layer `WatchSwipeToDismiss` (`SwipeToDismissBox` + `watchEdgeSwipeToDismiss`).
 - Add in-app brightness override (`Preferences.brightness`, system / 20% / 45% / 75% / 100%) with `StateCodec` / `BackupValidator` compatibility, window lifecycle restoration, and Settings/ReaderTools controls.
 - Wire `Preferences.autoAdvance` as a once-per-open auto-scroll trigger in `ReaderScreen` with toggles in Settings and ReaderTools.
 - Add bookmark note editing/clearing overlay in `BookmarkScreen` (`ReaderViewModel.updateBookmarkNote`), first-crossing daily reading goal haptic celebration (`ReadingLedger.crossedDailyGoal` + `ReaderViewModel.goalReachedEvents`), the 4th line-spacing tier (`1.85f`), RSVP horizontal swipe `±5` word stepping (`Rsvp.stepIndex`), and a collapsible title/author quick filter on `ShelfScreen` (`BookSorting.sort(..., query)`).
